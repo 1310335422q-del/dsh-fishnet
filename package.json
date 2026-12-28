@@ -1,9 +1,12 @@
 {
   "name": "dsh-fishnet",
-  "version": "0.17.0-rc.2",
+  "version": "0.17.0",
   "description": "LAN fishnet for DeepSeek Harness: discovery, code pairing, remote exec/files, workspace sync, long-running jobs, event streams, binary transfer, and a loopback HTTP proxy.",
   "type": "module",
   "main": "lib/index.js",
+  "bin": {
+    "dsh-fishnet-mcp": "bin/mcp-server.mjs"
+  },
   "exports": {
     ".": "./lib/index.js",
     "./client": "./lib/client.js",
@@ -12,23 +15,31 @@
   },
   "files": [
     "lib",
+    "bin",
+    "docs",
     "controller/server.mjs",
     "controller/package.json",
     "controller/README.md",
     "controller/.env.example",
     "deploy",
     "cordis.patch.yml",
-    "README.md"
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs"
+    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs test/fanout.test.mjs test/sse.test.mjs test/mcp-server.test.mjs"
   },
   "keywords": [
     "dsh-plugin",
     "dsh-bundle",
     "lan",
     "p2p",
-    "mesh"
+    "mesh",
+    "mcp",
+    "mcp-server",
+    "remote-exec",
+    "qr"
   ],
   "license": "MIT",
   "dependencies": {

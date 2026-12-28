@@ -1,4 +1,6 @@
-# dsh-fishnet（插件）v0.15 network preview
+# dsh-fishnet（插件）
+
+[English](./README.en.md)
 
 同一局域网内的 DSH 实例自动发现、配对并互相暴露能力。0.9 起它不只是“远程命令 + 文件”，而是设备控制面的原语：**Job / Stream / Binary / HTTP 代理**；0.11 起再加**工作区目录同步**；0.15 起增加通用网络控制平面、设备 enrollment、peer 缓存、transport 路由和可选 WebSocket relay。
 
@@ -13,6 +15,9 @@
 | 事件流 | `fishnet_stream_append` / `fishnet_stream_read` | append-only JSONL，seq 游标，最长 25s 长轮询 |
 | 二进制 | `fishnet_file_get` / `fishnet_file_put` | base64 分块，256KB/块，sha256 校验 |
 | **目录同步** | `fishnet_ws_sync` | 清单比对 + 双向增量，冲突留两份，删除同步可关 |
+| **MCP 桥** | `bin/mcp-server.mjs` | 零依赖 stdio MCP server，Claude Code / Cursor 直连配对设备；详见 [docs/mcp.md](./docs/mcp.md) |
+| **批量 fan-out** | `fishnet_fanout` | 一条命令并发 N 台设备（默认并发 4），exec/ping 聚合结果；详见 [docs/fanout.md](./docs/fanout.md) |
+| **SSE 事件流** | `/fishnet/stream/events` | 面板实时事件推送，cursor 续传 + 15s 心跳；详见 [docs/sse.md](./docs/sse.md) |
 | 本机 HTTP | `fishnet_http` | 只代理 127.0.0.1 白名单端口/路径 |
 | 文件 | `fishnet_read/write/list` | 文本，限制在 root 内 |
 | 运维 | `fishnet_status` / `fishnet_audit` / `fishnet_unpair` / `fishnet_push_plugin` | 状态、审计、解绑、推插件 |
