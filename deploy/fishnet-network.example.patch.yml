@@ -1,0 +1,19 @@
+# 在每台需要加入统一网络的 DSH 设备上，放到 profile 的 cordis.patch.yml 中。
+- id: fishnet
+  name: dsh-fishnet
+  config:
+    network:
+      enabled: true
+      networkId: default
+      controllerUrls:
+        - https://fishnet.example.com
+      relayUrls:
+        - wss://fishnet.example.com/v1/relay
+      preferDirect: true
+      allowRelay: true
+      heartbeatMs: 10000
+      peerRefreshMs: 30000
+    defaultRole: operator
+    requireV2ForWrite: true
+    auditLog: true
+

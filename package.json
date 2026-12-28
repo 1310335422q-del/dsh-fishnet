@@ -1,0 +1,57 @@
+{
+  "name": "dsh-fishnet",
+  "version": "0.17.0-rc.2",
+  "description": "LAN fishnet for DeepSeek Harness: discovery, code pairing, remote exec/files, workspace sync, long-running jobs, event streams, binary transfer, and a loopback HTTP proxy.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": [
+    "lib",
+    "controller/server.mjs",
+    "controller/package.json",
+    "controller/README.md",
+    "controller/.env.example",
+    "deploy",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "dsh-bundle",
+    "lan",
+    "p2p",
+    "mesh"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.19.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh-tools": "*"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-layout"
+      ]
+    },
+    "manifestVersion": 1
+  },
+  "engines": {
+    "node": ">=20",
+    "dsh": ">=0.3.0-rc.4 <0.4.0"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "dsh-fishnet-controller",
+  "private": true,
+  "type": "module",
+  "version": "0.15.0-rc.1",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
+

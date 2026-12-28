@@ -1,0 +1,133 @@
+# dsh-fishnet（插件）v0.15 network preview
+
+同一局域网内的 DSH 实例自动发现、配对并互相暴露能力。0.9 起它不只是“远程命令 + 文件”，而是设备控制面的原语：**Job / Stream / Binary / HTTP 代理**；0.11 起再加**工作区目录同步**；0.15 起增加通用网络控制平面、设备 enrollment、peer 缓存、transport 路由和可选 WebSocket relay。
+
+## 能力
+
+| 能力 | 工具 | 说明 |
+|---|---|---|
+| 发现 | `fishnet_peers` | UDP 广播，显示 RTT 与能力 |
+| 配对 | `fishnet_pair` / `fishnet_pair_accept` / `fishnet_pair_invite` | 6 位码、待配对申请弹窗、扫码/粘贴邀请；新配对默认 `operator` 角色 |
+| 短命令 | `fishnet_exec` | 同步返回，≤900s，输出自动 UTF-8/GBK |
+| 长任务 | `fishnet_run` / `fishnet_job` | 起 Job 立即返回 jobId；status/logs（游标）/stop/list |
+| 事件流 | `fishnet_stream_append` / `fishnet_stream_read` | append-only JSONL，seq 游标，最长 25s 长轮询 |
+| 二进制 | `fishnet_file_get` / `fishnet_file_put` | base64 分块，256KB/块，sha256 校验 |
+| **目录同步** | `fishnet_ws_sync` | 清单比对 + 双向增量，冲突留两份，删除同步可关 |
+| 本机 HTTP | `fishnet_http` | 只代理 127.0.0.1 白名单端口/路径 |
+| 文件 | `fishnet_read/write/list` | 文本，限制在 root 内 |
+| 运维 | `fishnet_status` / `fishnet_audit` / `fishnet_unpair` / `fishnet_push_plugin` | 状态、审计、解绑、推插件 |
+
+## 工作区同步（0.11）
+
+一条命令同步任意目录，两端都不需要额外服务：
+
+```
+fishnet_ws_sync({ peer: "1e4338fa-…", localRoot: "C:/work/sync", remoteDir: "/root/work/sync", dry: true })
+→ ↑2 ↓1 跳过5 冲突0 删除0
+```
+
+- 先拉对端清单（`GET /fishnet/ws/manifest`，含 sha256），再按「单边有→推/拉、同 size+sha→跳过、不同→比 mtime」决定动作。
+- 真冲突不覆盖：新的写主文件，旧的变成 `<name>.conflict-<local|remote>-<ts>`。
+- `deleteMissing: true` 才会删对端多余文件（默认关）；`dry: true` 只算不动。
+- 默认跳过 `node_modules/.git/__pycache__/.venv/dist/build/.next/target/.cache`。
+- 限制：单文件 16MB、单块 256KB、清单默认最多 20000 项。
+
+## 协议（v2）
+
+- **发现**：UDP 广播（默认 39700），每 5 秒；`hello` 带 `proto:2`、`caps`（含 `job/stream/file/http/scopes/encoding`）。
+- **服务**：HTTP，端口从配置值起顺延；transport 自带，绕开 DSH Mobile 的 Basic 鉴权钩子。
+- **签名**：
+  - v2：`x-fishnet-ts` + `x-fishnet-nonce`，`x-fishnet-key-v2 = HMAC(key, ts + "\n" + nonce + "\n" + body)`；120s 时钟窗口 + nonce 去重。
+  - v1：`x-fishnet-key = HMAC(key, body)`，过渡期兼容；`requireV2ForWrite=true` 后写接口强制 v2。
+- **角色**：
+  - `operator`（新配对默认）：Job、Stream、File、HTTP；不能 raw exec。
+  - `admin`：以上 + exec、任意 fs、解绑。旧配对迁移为 admin。
+- **邀请**：`POST /fishnet/pair/join`（公开、token 单次校验）与 `GET /fishnet/invite/:token`（公开邀请页）。
+
+## 配置
+
+```yaml
+- id: fishnet
+  config:
+    servicePort: 39700
+    discoveryPort: 39700
+    root: ''                 # 文件工具沙箱根；空则用 workspace
+    daemonMode: false        # true 时连接层常驻 fishnetd（注意：会关闭会话同步）
+    defaultRole: operator    # 新配对默认角色
+    requireV2ForWrite: false # 两端都升级后建议 true
+    replayWindowMs: 120000
+    ratePerMin: 120
+    maxJobs: 8
+    jobLogBytes: 4194304
+    streamBytes: 8388608
+    fileBytes: 16777216
+    maxBodyBytes: 4194304
+    jobs:                    # Job 命令目录：operator 只能按名字启动
+      mydaemon:
+        cmd: "python /opt/myapp/server.py"
+        cwd: "/opt/myapp"
+        timeoutSec: 0
+    httpAllow:               # 本机 HTTP 代理白名单
+      - { port: 8795, prefixes: ["/health", "/myapp/api"] }
+      - { port: 18790, prefixes: ["/state", "/events", "/look"] }
+    network:
+      enabled: false         # 开启后加入统一 fishnet 网络
+      networkId: default
+      controllerUrls: []     # 例如 ["https://fishnet.example.com"]
+      relayUrls: []          # 例如 ["wss://fishnet.example.com/v1/relay"]
+      identityFile: ''       # 空则使用 DSH_HOME/fishnet/network-identity.json
+      preferDirect: true     # LAN/静态地址优先，relay 作为跨网 fallback
+      allowRelay: true
+      heartbeatMs: 10000
+      peerRefreshMs: 30000
+```
+
+## 扫码 / 邀请配对
+
+不想输 6 位码时，用邀请完成配对，三步：
+
+1. **发起端创建邀请**：管理页点「创建邀请」，或调用 `fishnet_pair_invite`（可传 `minutes`、`role`、`host`），返回邀请 URL（`http://…`，含二维码 SVG）与 `fishnet://` URI。
+2. **对端扫码或粘贴**：对端在管理页「粘贴对端邀请」里粘贴，或用手机扫二维码打开公开邀请页，页面上会自动完成加入。
+3. **自动配对**：对端 `POST /fishnet/pair/join` 校验 token 后写入信任，两端即可互相操作，无需再输码。
+
+安全属性：token 为 32 字符随机串、单次有效、默认 5 分钟过期；新配对默认 `operator` 角色；join 与 6 位码配对走同一套信任与签名模型，不会绕过角色限制。管理页（回环）也提供同样的创建/加入入口，并在「待配对申请」区块里确认或拒绝别人发来的配对申请。
+
+## 通用网络加入
+
+安装插件的设备可以在 DSH 中使用：
+
+```text
+fishnet_network_status
+fishnet_network_join({ code: "一次性加入码", name: "我的设备" })
+fishnet_network_enroll_status
+fishnet_network_refresh
+fishnet_network_peers
+```
+
+控制平面批准设备后，插件会把 membership 和 peer credentials 保存到 DSH_HOME/fishnet，旧的 LAN/SSH peer 仍然可用。网络模式默认关闭；开启前请配置 `controllerUrls`，跨网设备再配置 `relayUrls`。
+
+## 升级自动化
+
+现有 `fishnet_update` 支持检查/分块下载/SHA256/可选 Ed25519 验签；新增 `fishnet_release_apply` 在同一流程上增加显式的重启和版本健康检查。默认不降级、不重启。只有配置 `release.restartCommand` 后才允许 `restart: true`，建议先对 canary 设备执行，再批量升级。
+
+## 安全边界
+
+- 配对 = 远程能力；`admin` 等价于远程 shell。只给可信设备，访客网络/VPN 下不要开。
+- 文件工具限制在 `root`；`exec/job` 的 `cwd` 也限制在 root，但命令本身可以 `cd` 到别处 —— 这是 admin 的已知边界。
+- `operator` 的 Job 只能走 `jobs` 目录，不能传任意 `cmd`。
+- HTTP 代理只允许 `127.0.0.1` + 端口/路径白名单，不支持 CONNECT/SOCKS。
+- Stream 是 best-effort；可靠命令走 Job。Job 日志默认 4MB 截断，Stream 8MB 滚动，File 16MB 上限。
+
+## 开发
+
+```bash
+npm test
+```
+
+测试覆盖：编码、二进制分块/续传/越界、Stream 游标/长轮询/滚动、Job 启动/日志/停止、v2 重放/时钟/角色、HTTP 白名单、features，以及 `index.js` 的路由/工具装配。
+
+## 边界
+
+- 只做局域网，不做 NAT 穿透；不做远程桌面/画面流。
+- 进程内运行；`daemonMode=true` 时连接层在常驻 `fishnetd`，插件重载不断线。
+- 旧对端（0.8.x）没有 v0.9 能力：新工具会明确报“对端不支持”，exec/fs 仍可用。

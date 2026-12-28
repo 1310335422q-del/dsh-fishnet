@@ -1,0 +1,17 @@
+# Dependencies (both root and controller/)
+node_modules/
+
+# Local env / secrets
+.env
+controller/.env
+
+# Runtime data
+*.log
+trust.json
+network-identity.json
+manual-peers.json
+
+# Build / release artifacts
+dist/
+*.tgz
+*.tgz.sha256
