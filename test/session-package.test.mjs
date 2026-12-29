@@ -91,6 +91,8 @@ test('buildSessionPackage home 模式：每台服务器一个通用包（无房�
     assert.ok(bat.includes('--server=https://fishnet.idealcity.site'), 'bat 应含服务器地址')
     assert.ok(!bat.includes('--code='), '通用包不应含房间码')
     assert.ok(!bat.includes('--name='), '通用包不应绑定席位名')
+    assert.ok(bat.includes('Start-Process -FilePath') && bat.includes('-Verb RunAs'), 'bat 应自动请求管理员权限（zerotier-cli 需要）')
+    assert.ok(bat.includes('%ProgramFiles(x86)%') && bat.includes('%ProgramFiles%'), 'bat 应覆盖 ZeroTier 的两个安装目录')
     assert.ok(bat.includes('--server=https://fishnet.idealcity.site"') || bat.includes('--server=https://fishnet.idealcity.site\r\n'), '启动命令应按通用模式生成')
     const guide = fs.readFileSync(path.join(built.rootDir, '快速上手-session.md'), 'utf8')
     assert.ok(guide.includes('通用包'), '指南应说明这是通用包')

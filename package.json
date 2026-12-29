@@ -1,6 +1,6 @@
 {
   "name": "dsh-fishnet",
-  "version": "0.20.0",
+  "version": "0.20.1",
   "description": "A device control plane for agents on your LAN: DSH instances discover and pair with each other, exposing remote exec, files, long-running jobs, workspace sync, scoped permissions with full auditing, an MCP bridge (Claude Code, Cursor), and ephemeral join-by-code lobbies — peer-to-peer, no server required.",
   "type": "module",
   "main": "lib/index.js",

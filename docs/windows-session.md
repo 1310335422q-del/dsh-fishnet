@@ -73,7 +73,7 @@ node tools/make-session-batch.mjs --home \
 
 - 只产出一个通用包：`dist/fishnet-session-home-<version>.zip`（环境无 PowerShell 时回退 `.tgz`；Windows 上用 7-Zip/资源管理器即可解压 tgz）。
 - `start-session.bat` 只内置服务器地址，**不含房间码/席位名**；`--name` 默认取本机主机名（`%COMPUTERNAME%`）。
-- `--zt-msi`：把 ZeroTier Windows 安装包放进 `redist\ZeroTier.msi`（附 sha256），首次运行静默安装（会弹一次 UAC）；不提供则脚本提示官网下载，不阻塞入厅。
+- `--zt-msi`：把 ZeroTier Windows 安装包放进 `redist\ZeroTier.msi`（附 sha256），首次运行静默安装；不提供则脚本提示官网下载，不阻塞入厅。
 - `--embed-node`：把便携 Node（目录里含 `node.exe`）放进 `runtime\`，目标机器没装 Node.js 也能跑。
 - 生成 `dist/session-manifest.json`（服务器地址/文件名/时间，**绝不含密钥**）。
 - 单包也等价：`node tools/make-standalone.mjs --session --home --server=https://...`。
@@ -100,7 +100,7 @@ node tools/make-session-batch.mjs --home \
 参与者只需三步：
 
 1. **解压**：把通用包解压到任意文件夹。
-2. **双击 `start-session.bat`**：脚本自动找到 Node（系统 → 包内 `runtime\node.exe` → 提示装 Node）；首次运行会安装 ZeroTier（弹一次 UAC，点「是」），随后执行 `bin\fishnet-session.mjs --server=<内置服务器>`。
+2. **双击 `start-session.bat`**：脚本会先请求管理员权限（UAC 弹窗，点「是」——因为 `zerotier-cli` 只有管理员才能加入虚拟局域网）；随后自动找到 Node（系统 → 包内 `runtime\node.exe` → 提示装 Node），首次运行还会静默安装 ZeroTier，然后执行 `bin\fishnet-session.mjs --server=<内置服务器>`。
 3. **等待/开厅**：窗口显示「等待队友加入 1/2（单人保留 10 分钟）」；第二个人到达后自动进入 ZeroTier 虚拟局域网与 fishnet 大厅，显示在线成员。**Ctrl+C 或关窗口**退出时自动释放席位、退出 ZT 网络、本机 RAM 凭证即焚。
 
 ### `bin/fishnet-session.mjs` 参数表

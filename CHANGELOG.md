@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.20.1] - 2026-12-29
+
+### Fixed
+
+- 通用会话包补上客户端入口 `bin/fishnet-session.mjs`（0.20.0 的会话包只建了空 `bin` 目录，会启动失败）。
+- `start-session.bat` 自动请求管理员权限（UAC），否则 Windows 下 `zerotier-cli` 无法加入/退出虚拟局域网；同时兼容 ZeroTier 的两个安装目录与 PATH。
+
 ## [0.20.0] - 2026-12-29
 
 ### Added

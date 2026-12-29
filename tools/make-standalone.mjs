@@ -435,6 +435,14 @@ function writeStartSessionBat(dest, { serverUrl, roomCode, seatName, home = fals
     'rem 切到本脚本所在目录（zip 解压出来的根目录）',
     'cd /d "%~dp0"',
     '',
+    'rem ---- 需要管理员权限：zerotier-cli 只有管理员才能加入/退出虚拟局域网 ----',
+    'fltmc >nul 2>&1',
+    'if errorlevel 1 (',
+    '  echo 需要管理员权限来配置 ZeroTier 虚拟局域网，正在请求授权（UAC 弹窗请点「是」）……',
+    '  powershell -NoProfile -Command "Start-Process -FilePath \'%~f0\' -Verb RunAs"',
+    '  exit /b',
+    ')',
+    '',
     'rem ---- 第 1 步：找到可用的 node ----',
     'rem 先看系统里有没有装 Node.js',
     'set "NODE_BIN=node"',
@@ -453,13 +461,11 @@ function writeStartSessionBat(dest, { serverUrl, roomCode, seatName, home = fals
     ')',
     '',
     'rem ---- 第 2 步：首次运行自动安装 ZeroTier（组网用）----',
-    'rem ZeroTier 客户端装好后才有 zerotier-cli.exe，用它在不在判断是否已安装',
-    'set "ZT_HOME=%ProgramFiles(x86)%\\ZeroTier\\One"',
-    'if exist "%ZT_HOME%\\zerotier-cli.exe" (',
-    '  rem 已装过，直接跳到入厅',
-    '  echo [提示] 已检测到 ZeroTier 客户端，跳过安装。',
-    '  goto :join',
-    ')',
+    'rem ZeroTier 装好后才有 zerotier-cli.exe：PATH 或两个常见安装目录任一命中即视为已安装',
+    'where zerotier-cli >nul 2>nul',
+    'if not errorlevel 1 goto :zt_ok',
+    'if exist "%ProgramFiles(x86)%\\ZeroTier\\One\\zerotier-cli.exe" goto :zt_ok',
+    'if exist "%ProgramFiles%\\ZeroTier\\One\\zerotier-cli.exe" goto :zt_ok',
     'if not exist "redist\\ZeroTier.msi" (',
     '  rem 包里没带安装包（发包时未指定 --zt-msi），提示手动下载，不阻塞入厅',
     '  echo [提示] 包内未附带 ZeroTier 安装包。',
@@ -475,6 +481,9 @@ function writeStartSessionBat(dest, { serverUrl, roomCode, seatName, home = fals
     '  echo [警告] ZeroTier 安装似乎未成功，可稍后手动运行 redist\\ZeroTier.msi。',
     '  echo 也可以直接继续，部分功能仍可用（详见 快速上手-session.md）。',
     ')',
+    '',
+    ':zt_ok',
+    'rem 已检测到/已安装 ZeroTier，继续入厅',
     '',
     ':join',
     home
@@ -604,7 +613,7 @@ export function buildSessionPackage({
 
 1. **解压**：把本压缩包解压到电脑上任意文件夹（推荐桌面）。
 2. **双击**：双击 \`start-session.bat\`。
-   - 首次运行会自动安装 ZeroTier 组网客户端，Windows 弹出授权框时点一次「**是**」。
+   - 运行需要管理员权限来配置 ZeroTier 虚拟局域网：Windows 弹出 UAC 时点「**是**」（首次运行还会自动安装 ZeroTier 客户端）。
    - 本机没装 Node.js 也能跑（${'若包内带 runtime\\node.exe 则自动使用；否则请先到 https://nodejs.org 装 LTS 版）'}。
 3. **等队友**：窗口显示「已连接服务器」后，等房主把其他席位的包发给其余队友，各自双击即可。
 4. **进大厅**：全部席位到齐后即可开始协作；散场时直接关掉本窗口即可。
@@ -620,8 +629,8 @@ export function buildSessionPackage({
 ## 常见问题（FAQ）
 
 **Q：双击后弹出的授权框（UAC）是什么？**
-A：那是 Windows 在确认「是否允许安装 ZeroTier 客户端」，点一次「是」即可；
-只在首次安装时出现。
+A：Windows 在确认「是否以管理员身份运行」——ZeroTier 的 \`zerotier-cli\` 只有管理员能加入/退出虚拟局域网，
+所以每次启动都会请求一次授权，点「是」即可；首次运行还会自动安装 ZeroTier 客户端。
 
 **Q：防火墙第一次弹窗要不要放行？**
 A：要。选「允许访问」，ZeroTier 与 fishnet 需要通过网络通信。
