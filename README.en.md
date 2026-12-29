@@ -8,6 +8,21 @@ LAN device control plane for DeepSeek Harness: DSH instances on the same local n
 
 This is not an SSH wrapper: it is a control plane designed for agents. Discovery, pairing, roles, and signing are built in; every capability is an agent tool with explicit scopes, not a shell session.
 
+## Install
+
+```bash
+# Option 1: npm (recommended)
+dsh plugin --profile web add dsh-fishnet
+
+# Option 2: install a pinned version straight from GitHub (no npm account needed)
+dsh plugin --profile web add github:1310335422q-del/dsh-fishnet#v0.17.0
+
+# Option 3: local tarball
+dsh plugin --profile web add file:./dsh-fishnet-0.17.0.tgz
+```
+
+Restart the profile afterwards; other DSH instances on the LAN install the same way and discover each other automatically.
+
 ## Capabilities
 
 | Capability | Tool | Notes |

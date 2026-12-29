@@ -4,6 +4,21 @@
 
 同一局域网内的 DSH 实例自动发现、配对并互相暴露能力。0.9 起它不只是“远程命令 + 文件”，而是设备控制面的原语：**Job / Stream / Binary / HTTP 代理**；0.11 起再加**工作区目录同步**；0.15 起增加通用网络控制平面、设备 enrollment、peer 缓存、transport 路由和可选 WebSocket relay。
 
+## 安装
+
+```bash
+# 方式一：npm（推荐，配好镜像后国内秒装）
+dsh plugin --profile web add dsh-fishnet
+
+# 方式二：从 GitHub 指定版本直装（无需 npm）
+dsh plugin --profile web add github:1310335422q-del/dsh-fishnet#v0.17.0
+
+# 方式三：本地 tgz
+dsh plugin --profile web add file:./dsh-fishnet-0.17.0.tgz
+```
+
+装完重启对应 profile 即可；局域网内其他 DSH 实例同样安装后可互相发现。
+
 ## 能力
 
 | 能力 | 工具 | 说明 |
