@@ -361,7 +361,29 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const outDir = outIdx >= 0 ? args[outIdx + 1] : 'dist'
   const doVerify = args.includes('--verify')
   const version = JSON.parse(fs.readFileSync(path.join(REPO, 'package.json'), 'utf8')).version
+  // 同时支持 --key value 与 --key=value 两种写法
+  const flag = (name) => {
+    const i = args.indexOf(name)
+    if (i >= 0) return args[i + 1]
+    const eq = args.find((a) => a.startsWith(`${name}=`))
+    return eq ? eq.slice(name.length + 1) : undefined
+  }
   try {
+    if (args.includes('--session')) {
+      // 会话定制包：node tools/make-standalone.mjs --session --server=... --code=... --name=席位名
+      //            [--out dist] [--zt-msi 路径] [--embed-node <便携node目录>]
+      const built = buildSessionPackage({
+        outDir,
+        serverUrl: flag('--server'),
+        roomCode: flag('--code'),
+        seatName: flag('--name'),
+        version,
+        ztMsiPath: flag('--zt-msi'),
+        embedNode: args.includes('--embed-node') ? (flag('--embed-node') || true) : undefined,
+        logger: (m) => console.log(m),
+      })
+      console.log(`会话包: ${built.archive}`)
+    }
     const built = buildStandalone({ outDir, version, logger: (m) => console.log(m) })
     if (doVerify) {
       await verifyStandalone(built.tgz, { logger: (m) => console.log(m) })
@@ -370,4 +392,239 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(`[失败] ${err.message}`)
     process.exit(1)
   }
+}
+
+// ============================================================
+// 会话定制包（Windows 会话大厅）：按房间码为每个席位生成开箱即用的 zip
+// ============================================================
+
+/**
+ * 与 buildStandalone 相同的 bundle 核心（lib/ + node_modules 传递闭包 + LICENSE + package.json）。
+ * 新增的独立实现，不改动 buildStandalone 原有行为。
+ */
+function copySessionBundleCore(rootDir, version, log) {
+  fs.cpSync(path.join(REPO, 'lib'), path.join(rootDir, 'lib'), { recursive: true })
+  const bundleNM = path.join(rootDir, 'node_modules')
+  fs.mkdirSync(bundleNM, { recursive: true })
+  const visited = new Set()
+  copyDepClosure('@deepseek-ai/schemastery', bundleNM, visited, log)
+  fs.copyFileSync(path.join(REPO, 'LICENSE'), path.join(rootDir, 'LICENSE'))
+  const pkg = { name: 'fishnet-node', private: true, version, type: 'module' }
+  fs.writeFileSync(path.join(rootDir, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`)
+}
+
+/**
+ * 生成 start-session.bat（CRLF、逐行中文注释）。
+ * 会话参数直接写进脚本：朋友解压双击 → 自动装 ZeroTier → 凭房间码入厅。
+ */
+function writeStartSessionBat(dest, { serverUrl, roomCode, seatName }) {
+  const lines = [
+    '@echo off',
+    'chcp 65001 >nul',
+    'rem ============================================================',
+    `rem fishnet 会话大厅 —— ${seatName} 的一键入厅脚本`,
+    `rem 房间码 ${roomCode} 已写在本脚本里，双击即可，无需任何输入。`,
+    'rem ============================================================',
+    '',
+    'rem 切到本脚本所在目录（zip 解压出来的根目录）',
+    'cd /d "%~dp0"',
+    '',
+    'rem ---- 第 1 步：找到可用的 node ----',
+    'rem 先看系统里有没有装 Node.js',
+    'set "NODE_BIN=node"',
+    'where node >nul 2>nul',
+    'if errorlevel 1 (',
+    '  rem 系统没有 node，看看包里是否自带了便携版（runtime\\node.exe）',
+    '  if exist "runtime\\node.exe" (',
+    '    echo [提示] 未检测到系统 Node.js，使用包内自带便携版 runtime\\node.exe',
+    '    set "NODE_BIN=%~dp0runtime\\node.exe"',
+    '  ) else (',
+    '    echo [错误] 未检测到 Node.js，包内也没有便携版。',
+    '    echo 请到 https://nodejs.org 安装 LTS 版（20 以上）后重新双击本脚本。',
+    '    pause',
+    '    exit /b 1',
+    '  )',
+    ')',
+    '',
+    'rem ---- 第 2 步：首次运行自动安装 ZeroTier（组网用）----',
+    'rem ZeroTier 客户端装好后才有 zerotier-cli.exe，用它在不在判断是否已安装',
+    'set "ZT_HOME=%ProgramFiles(x86)%\\ZeroTier\\One"',
+    'if exist "%ZT_HOME%\\zerotier-cli.exe" (',
+    '  rem 已装过，直接跳到入厅',
+    '  echo [提示] 已检测到 ZeroTier 客户端，跳过安装。',
+    '  goto :join',
+    ')',
+    'if not exist "redist\\ZeroTier.msi" (',
+    '  rem 包里没带安装包（发包时未指定 --zt-msi），提示手动下载，不阻塞入厅',
+    '  echo [提示] 包内未附带 ZeroTier 安装包。',
+    '  echo 如果本机尚未安装 ZeroTier，请先到官网下载并安装 Windows 版：',
+    'echo     https://www.zerotier.com/download/',
+    '  echo 安装完成后重新双击本脚本。',
+    '  goto :join',
+    ')',
+    'rem 即将静默安装（/qn），Windows 会弹出一次 UAC 提权，请点「是」授权',
+    'echo 即将安装 ZeroTier 客户端（需要你点一次「是」授权）……',
+    'msiexec /i "%~dp0redist\\ZeroTier.msi" /qn',
+    'if errorlevel 1 (',
+    '  echo [警告] ZeroTier 安装似乎未成功，可稍后手动运行 redist\\ZeroTier.msi。',
+    '  echo 也可以直接继续，部分功能仍可用（详见 快速上手-session.md）。',
+    ')',
+    '',
+    ':join',
+    'rem ---- 第 3 步：凭房间码入厅（房间码已内置，无需输入）----',
+    `"%NODE_BIN%" bin\\fishnet-session.mjs --server=${serverUrl} --code=${roomCode} --name=${seatName}`,
+    'rem ---- 结束：pause 保住窗口，方便看报错信息 ----',
+    'pause',
+    '',
+  ]
+  fs.writeFileSync(dest, lines.join('\r\n'), 'utf8')
+}
+
+/**
+ * 打包：优先 powershell Compress-Archive → .zip；环境没有 powershell 则回退 tar czf → .tgz。
+ * 返回 { archive, format }。
+ */
+function packArchive(absOut, dirName, log) {
+  const zipName = `${dirName}.zip`
+  const tgzName = `${dirName}.tgz`
+  fs.rmSync(path.join(absOut, zipName), { force: true })
+  fs.rmSync(path.join(absOut, tgzName), { force: true })
+  // 检测 powershell（Windows 原生 / pwsh / WSL 里可能都没有）
+  const probe = spawnSync('powershell', ['-NoProfile', '-Command', 'exit 0'])
+  if (probe.status === 0) {
+    const p = spawnSync('powershell', [
+      '-NoProfile', '-Command',
+      `Compress-Archive -Path '${dirName}\\*' -DestinationPath '${zipName}' -Force`,
+    ], { cwd: absOut })
+    if (p.status === 0) {
+      log(`打包完成: ${zipName}（PowerShell Compress-Archive）`)
+      return { archive: path.join(absOut, zipName), format: 'zip' }
+    }
+    log(`[提示] Compress-Archive 失败（${(p.stderr || '').toString().trim()}），回退 tar.gz`)
+  }
+  const tar = spawnSync('tar', ['czf', tgzName, `${dirName}/`], { cwd: absOut })
+  if (tar.status !== 0) throw new Error(`tar 打包失败: ${(tar.stderr || '').toString().trim()}`)
+  log(`打包完成: ${tgzName}（本机无 PowerShell，用 tar.gz；Windows 上可用 7-Zip / 资源管理器解压 tgz）`)
+  return { archive: path.join(absOut, tgzName), format: 'tgz' }
+}
+
+/**
+ * 生成「按会话定制的 Windows 会话包」。
+ * 产出 <outDir>/fishnet-session-<seatName>-<version>/ + zip（或 tgz 回退）。
+ * 返回 { rootDir, archive, format, dirName }。
+ */
+export function buildSessionPackage({
+  outDir = 'dist',
+  serverUrl,
+  roomCode,
+  seatName,
+  version = '0.0.0',
+  ztMsiPath,
+  embedNode,
+  logger,
+} = {}) {
+  const log = asLogger(logger)
+  if (!serverUrl || !roomCode || !seatName) {
+    throw new Error('buildSessionPackage 需要 serverUrl、roomCode、seatName 三个参数')
+  }
+  const absOut = path.isAbsolute(outDir) ? outDir : path.join(REPO, outDir)
+  fs.mkdirSync(absOut, { recursive: true })
+  const dirName = `fishnet-session-${seatName}-${version}`
+  const rootDir = path.join(absOut, dirName)
+  fs.rmSync(rootDir, { recursive: true, force: true })
+  fs.mkdirSync(rootDir, { recursive: true })
+  log(`构建会话包 → ${rootDir}`)
+
+  // 1) 复用独立节点包的 bundle 核心（lib/ + node_modules + LICENSE + package.json）
+  copySessionBundleCore(rootDir, version, log)
+
+  // 2) bin 会话入口占位说明（bin/fishnet-session.mjs 由会话 worker 并行开发，脚本按约定调用）
+  fs.mkdirSync(path.join(rootDir, 'bin'), { recursive: true })
+
+  // 3) start-session.bat：房间码/服务器/席位名全部内置
+  writeStartSessionBat(path.join(rootDir, 'start-session.bat'), { serverUrl, roomCode, seatName })
+
+  // 4) redist\：ZeroTier msi（可选）+ 下载说明
+  const redist = path.join(rootDir, 'redist')
+  fs.mkdirSync(redist, { recursive: true })
+  const redistNote = [
+    '# redist 目录说明',
+    '',
+    '本目录用于放置 ZeroTier Windows 客户端安装包（ZeroTier.msi）。',
+    '',
+    '- 官网下载页：<https://www.zerotier.com/download/>（选 **Microsoft Windows** 版，32/64 位 .msi 直链）',
+    '- 下载后把文件重命名为 `ZeroTier.msi` 放到本目录，然后重新运行 `start-session.bat` 即可静默安装。',
+    `- 本包生成时的服务器地址：${serverUrl}`,
+    `- 本包生成时的房间码：${roomCode}`,
+    '- 若包内已附带 ZeroTier.msi，其 sha256 见同目录的 `ZeroTier.msi.sha256`。',
+    '',
+  ].join('\n')
+  fs.writeFileSync(path.join(redist, '说明.md'), redistNote)
+  let msiCopied = false
+  if (ztMsiPath && fs.existsSync(ztMsiPath)) {
+    fs.copyFileSync(ztMsiPath, path.join(redist, 'ZeroTier.msi'))
+    const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(redist, 'ZeroTier.msi'))).digest('hex')
+    fs.writeFileSync(path.join(redist, 'ZeroTier.msi.sha256'), `${digest}  ZeroTier.msi\n`)
+    msiCopied = true
+  } else if (ztMsiPath) {
+    log(`[提示] --zt-msi 指定的文件不存在：${ztMsiPath}，跳过内置安装包（改为提示下载）`)
+  }
+
+  // 5) embedNode：可选内置便携 node（目录里须有 node.exe），拷到 runtime\
+  if (embedNode) {
+    const src = typeof embedNode === 'string' ? embedNode : null
+    if (src && fs.existsSync(src)) {
+      fs.cpSync(src, path.join(rootDir, 'runtime'), { recursive: true })
+      log('  内置便携 Node（runtime/）')
+    } else {
+      log('[提示] embedNode 未提供有效目录，start-session.bat 已保留 runtime\\node.exe 检测分支')
+    }
+  }
+
+  // 6) 会话版快速上手（中文 4 步 + 安全段 + FAQ）
+  const guide = `# fishnet 会话大厅 · 快速上手（${seatName} 席位）
+
+欢迎！这是一份**为你定制的入厅包**：房间码 \`${roomCode}\` 已经内置在
+\`start-session.bat\` 里，不需要记、不需要输入。
+
+## 四步进大厅
+
+1. **解压**：把本压缩包解压到电脑上任意文件夹（推荐桌面）。
+2. **双击**：双击 \`start-session.bat\`。
+   - 首次运行会自动安装 ZeroTier 组网客户端，Windows 弹出授权框时点一次「**是**」。
+   - 本机没装 Node.js 也能跑（${'若包内带 runtime\\node.exe 则自动使用；否则请先到 https://nodejs.org 装 LTS 版）'}。
+3. **等队友**：窗口显示「已连接服务器」后，等房主把其他席位的包发给其余队友，各自双击即可。
+4. **进大厅**：全部席位到齐后即可开始协作；散场时直接关掉本窗口即可。
+
+## 安全说明（请务必读一遍）
+
+- **权限等价于 operator（操作员）**：你授权后，大厅内其他设备**不能**在你电脑上
+  执行任意命令，只能使用白名单内的长任务、受限文件读写、事件流等能力。
+- **散场即焚**：临时大厅关闭时，所有临时凭证立刻作废，磁盘上不留任何残留。
+- **全程有审计**：本机会话的操作记录写在 \`<DSH_HOME>/fishnet/\`
+  （默认 \`~/.dsh/fishnet/\`）下的 \`audit.jsonl\` 与 \`daemon.log\`。
+
+## 常见问题（FAQ）
+
+**Q：双击后弹出的授权框（UAC）是什么？**
+A：那是 Windows 在确认「是否允许安装 ZeroTier 客户端」，点一次「是」即可；
+只在首次安装时出现。
+
+**Q：防火墙第一次弹窗要不要放行？**
+A：要。选「允许访问」，ZeroTier 与 fishnet 需要通过网络通信。
+
+**Q：提示找不到 zerotier-cli？**
+A：说明 ZeroTier 没装成功。手动运行 \`redist\\ZeroTier.msi\` 安装后重试；
+或先按脚本提示去官网 <https://www.zerotier.com/download/> 下载安装。
+
+**Q：窗口一闪就没了？**
+A：本脚本结尾有 pause，正常会停住等按键。若闪退，右键用「在终端中打开」
+手动运行 \`node bin\\fishnet-session.mjs\` 查看报错。
+`
+  fs.writeFileSync(path.join(rootDir, '快速上手-session.md'), guide)
+
+  // 7) 打 zip（无 powershell 回退 tar.gz）
+  const { archive, format } = packArchive(absOut, dirName, log)
+  log(`会话包内容: msi=${msiCopied ? '内置' : '未内置（脚本走提示下载分支）'}, embedNode=${embedNode ? '是' : '否'}`)
+  return { rootDir, archive, format, dirName }
 }

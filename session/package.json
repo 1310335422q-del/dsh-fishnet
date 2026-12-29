@@ -1,0 +1,9 @@
+{
+  "name": "dsh-fishnet-session",
+  "private": true,
+  "type": "module",
+  "description": "Windows 会话大厅（session broker）独立 HTTP 入口：ZeroTier 走 HTTP API，无额外依赖。",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

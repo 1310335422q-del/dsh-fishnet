@@ -4,12 +4,19 @@ All notable changes to this project will be documented in this file.
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.19.0] - 2026-12-29
+
+### Added
+
+- **跨网会话大厅（Windows 包分发）**：服务器建房（6 位房间码 + 每局一个 ZeroTier 虚拟局域网）→ 按席位生成 Windows zip（start-session.bat 内嵌 `--code`，首次自动装 ZeroTier 客户端）→ 朋友解压双击即认领席位 → **凑满 2 人自动激活**（授权虚拟网成员 + 创建 fishnet 临时大厅）→ 激活窗口内不限人数加入、晚到者即时授权准入 → **激活后持久运行直到房主关闭**（散场即焚：删虚拟网 + 凭证蒸发，磁盘零残留）。组件：lib/session-broker.js + session/server.mjs（7 路由 nginx 后暴露）+ lib/lan/zt.js（自建 ZeroTier 控制器封装）+ lib/client/session-client.js + bin/fishnet-session.mjs + tools/make-session-batch.mjs。详见 docs/windows-session.md。
+
 ## [0.18.0] - 2026-12-29
 
 ### Added
 
 - **独立节点包**：`node tools/make-standalone.mjs` 构建自包含 tgz（lib + schemastery 依赖闭包 + start.sh/start.bat + 快速上手.md），拷给无 DSH 的 PC 解压一键入网；另提供 `npx dsh-fishnet-node` 入口。对端通过 http://127.0.0.1:39700/ui 处理配对申请与扫码邀请，默认 operator 角色（不能 raw exec），信任表/审计留在本机。详见 [docs/standalone.md](./docs/standalone.md)。
 - **临时大厅**：6 位短码、RAM 临时信任（与长期配对隔离）、scopes 最小权限（默认 `status`/`http`，可选 `stream`；exec/文件/Job 永不可用）、散场即焚、磁盘 trust 零残留——游戏联机/临时协作等场景通用；面板 / 本机管理页 / agent 工具（`fishnet_lobby_create/join/status/close`）三入口，join 限速 5 次/分并全量审计。详见 [docs/lobby.md](./docs/lobby.md)。
+- **跨网会话大厅（Windows 包分发）**：session broker（`session/server.mjs`）建房 → 席位定制包（`make-session-batch.mjs`，可内置 ZeroTier.msi/便携 Node）→ 双击 `start-session.bat` 凭房间码 claim 席位，凑满自动激活（私有 ZeroTier 网络 + 本机 fishnet 大厅 + 凭证下发）；激活后持久运行、动态加入即刻授权，close 散场即焚（凭证全程 RAM-only，凭证零落盘）。详见 [docs/windows-session.md](./docs/windows-session.md)。
 
 ## [0.17.0] - 2026-12-28
 

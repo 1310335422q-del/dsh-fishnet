@@ -47,6 +47,17 @@ POST /ui/lobby-close / POST /ui/lobby-leave
 
 Standalone-node flow: after a friend extracts the self-contained package and double-clicks the start script, they type the 6-character code in the welcome entry to join (built into the start script from 0.18.0-rc.2; on rc.1 use the management page). For scopes, lifecycle, brute-force limits and cross-subnet notes, see [docs/lobby.md](./docs/lobby.md) (Chinese).
 
+## Cross-network session lobby (Windows packages)
+
+For "per-session multiplayer" across the internet: a machine with a public entry point acts as the **session server**; the admin creates a room and gets a 6-character room code, then `tools/make-session-batch.mjs` builds a customized Windows package per seat (room code / server / seat name baked in, optionally bundling the ZeroTier installer and a portable Node). Friends extract the package, double-click `start-session.bat`, and the client automatically claims a seat; once `expectedMin` (default 2) seats are claimed the room **auto-activates** — members are authorized into a private ZeroTier virtual LAN plus a fishnet ephemeral lobby hosted on the server, and seat credentials are issued. After activation the room **persists until it is closed**: anyone with the code can still join dynamically (instant ZT authorization + admit), the roster refreshes via long polling, and an admin close tears down the ZeroTier network, dissolves the lobby and evaporates every seat credential (RAM-only throughout).
+
+```
+Create room (6-char code) → hand out seat packages → double-click start-session.bat → claim seat
+  → 2 seats auto-activate (ZeroTier vLAN + fishnet lobby) → collaborate → admin close, all credentials vanish
+```
+
+Clients only need outbound HTTPS to the public internet — no public IP or inbound ports required; scopes, rate limits and auditing follow the ephemeral lobby. See [docs/windows-session.md](./docs/windows-session.md) (Chinese) for the full guide.
+
 ## Capabilities
 
 | Capability | Tool | Notes |
