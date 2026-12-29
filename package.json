@@ -1,11 +1,12 @@
 {
   "name": "dsh-fishnet",
-  "version": "0.17.0",
-  "description": "LAN fishnet for DeepSeek Harness: discovery, code pairing, remote exec/files, workspace sync, long-running jobs, event streams, binary transfer, and a loopback HTTP proxy.",
+  "version": "0.18.0",
+  "description": "A device control plane for agents on your LAN: DSH instances discover and pair with each other, exposing remote exec, files, long-running jobs, workspace sync, scoped permissions with full auditing, an MCP bridge (Claude Code, Cursor), and ephemeral join-by-code lobbies — peer-to-peer, no server required.",
   "type": "module",
   "main": "lib/index.js",
   "bin": {
-    "dsh-fishnet-mcp": "bin/mcp-server.mjs"
+    "dsh-fishnet-mcp": "bin/mcp-server.mjs",
+    "dsh-fishnet-node": "bin/fishnet-node.mjs"
   },
   "exports": {
     ".": "./lib/index.js",
@@ -28,7 +29,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs test/fanout.test.mjs test/sse.test.mjs test/mcp-server.test.mjs"
+    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs test/fanout.test.mjs test/sse.test.mjs test/mcp-server.test.mjs test/standalone.test.mjs test/lobby.test.mjs"
   },
   "keywords": [
     "dsh-plugin",

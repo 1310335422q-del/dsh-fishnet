@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.18.0] - 2026-12-29
+
+### Added
+
+- **独立节点包**：`node tools/make-standalone.mjs` 构建自包含 tgz（lib + schemastery 依赖闭包 + start.sh/start.bat + 快速上手.md），拷给无 DSH 的 PC 解压一键入网；另提供 `npx dsh-fishnet-node` 入口。对端通过 http://127.0.0.1:39700/ui 处理配对申请与扫码邀请，默认 operator 角色（不能 raw exec），信任表/审计留在本机。详见 [docs/standalone.md](./docs/standalone.md)。
+- **临时大厅**：6 位短码、RAM 临时信任（与长期配对隔离）、scopes 最小权限（默认 `status`/`http`，可选 `stream`；exec/文件/Job 永不可用）、散场即焚、磁盘 trust 零残留——游戏联机/临时协作等场景通用；面板 / 本机管理页 / agent 工具（`fishnet_lobby_create/join/status/close`）三入口，join 限速 5 次/分并全量审计。详见 [docs/lobby.md](./docs/lobby.md)。
+
 ## [0.17.0] - 2026-12-28
 
 ### Added

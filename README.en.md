@@ -23,6 +23,30 @@ dsh plugin --profile web add file:./dsh-fishnet-0.17.0.tgz
 
 Restart the profile afterwards; other DSH instances on the LAN install the same way and discover each other automatically.
 
+## Standalone node (join without DSH)
+
+Since 0.18 the fishnet connection layer lives in a standalone resident process (`fishnetd`) that runs **without DSH**: build the self-contained tarball with `node tools/make-standalone.mjs`, copy `dist/fishnet-node-<version>.tgz` to another PC on the LAN (USB / WeChat / scp), extract it and run `bash start.sh` (Windows: double-click `start.bat`) — no DSH install needed to join the network. The peer opens http://127.0.0.1:39700/ui to approve pairing requests and show/scan QR invites. Standalone nodes default to the `operator` role (no raw exec); the trust table and audit stay local at `~/.dsh/fishnet`. Machines that already have the `dsh-fishnet` package can also just run `npx dsh-fishnet-node`.
+
+See [docs/standalone.md](./docs/standalone.md) for the full guide (Chinese) and [docs/standalone.en.md](./docs/standalone.en.md) for an English summary.
+
+## Ephemeral lobby (join by short code)
+
+Join-by-short-code **ephemeral collaboration sessions**: the host creates a **6-character lobby code**, anyone types the code to join while it lasts, and when the lobby closes (or its TTL expires) every ephemeral credential evaporates with zero residue on disk. A lobby is RAM-only temporary trust, fully isolated from long-term pairing, with least-privilege scopes (default `status`/`http`, optional `stream`; exec/file/Job are never available). Typical use: casual online gaming with friends; also handy for temporarily letting a colleague in to check status or reach one local demo service. Three entry points: the "临时大厅" card in the DSH panel, the local management page at `http://127.0.0.1:39700/ui`, and the agent tools `fishnet_lobby_create / lobby_join / lobby_status / lobby_close`.
+
+```
+# Agent tools (the LLM runs the lobby for you)
+fishnet_lobby_create({ name: "Board game night" })   # → code, e.g. "K7QX2M"
+fishnet_lobby_status()                               # member list (3s refresh)
+fishnet_lobby_close()                                # close: all credentials vanish
+
+# Management page / panel (loopback only)
+POST /ui/lobby-create   { name?, ttlMin?, scopes? }
+POST /ui/lobby-join     { code, host? }              # host is optional: fill manually across subnets
+POST /ui/lobby-close / POST /ui/lobby-leave
+```
+
+Standalone-node flow: after a friend extracts the self-contained package and double-clicks the start script, they type the 6-character code in the welcome entry to join (built into the start script from 0.18.0-rc.2; on rc.1 use the management page). For scopes, lifecycle, brute-force limits and cross-subnet notes, see [docs/lobby.md](./docs/lobby.md) (Chinese).
+
 ## Capabilities
 
 | Capability | Tool | Notes |

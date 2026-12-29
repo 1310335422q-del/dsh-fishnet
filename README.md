@@ -19,6 +19,38 @@ dsh plugin --profile web add file:./dsh-fishnet-0.17.0.tgz
 
 装完重启对应 profile 即可；局域网内其他 DSH 实例同样安装后可互相发现。
 
+## 独立节点（无需 DSH 入网）
+
+从 0.18 起，fishnet 的连接层拆成了独立常驻进程 `fishnetd`，可以脱离 DSH 单独跑：把自包含的 tgz 包拷给局域网内另一台 PC（U盘/微信/scp），解压后 `bash start.sh`（Windows 双击 `start.bat`），**不装 DSH** 即加入局域网；对端浏览器打开 http://127.0.0.1:39700/ui 就能看待配对申请、点允许、扫码邀请。独立节点默认给远端 operator 角色（不能 raw exec），信任表与审计都在对端本机 `~/.dsh/fishnet`。
+
+```bash
+# 在装了插件的机器上构建自包含包 → dist/fishnet-node-<version>.tgz
+node tools/make-standalone.mjs
+
+# 或者，装了 dsh-fishnet 包的机器直接起
+npx dsh-fishnet-node
+```
+
+获取方式、运行步骤、`daemon-config.json` 配置与安全边界详见 [docs/standalone.md](./docs/standalone.md)。
+
+## 临时大厅（短码联机）
+
+短码进场的**临时协作会话**：房主创建一个 **6 位短码大厅**，任何人输码即入，散场（或 TTL 到期）后所有临时凭证蒸发、磁盘零残留。大厅是 RAM 里的临时信任，与长期配对完全隔离，scopes 最小权限（默认 `status`/`http`，可选 `stream`；exec/文件/Job 永远不可用）。典型用法是和朋友临时联机打游戏，也适合临时让同事进场看状态、访问一个本机演示服务。三个入口：DSH 面板「临时大厅」卡片、本机管理页 `http://127.0.0.1:39700/ui`、agent 工具 `fishnet_lobby_create / lobby_join / lobby_status / lobby_close`。
+
+```
+# agent 工具（LLM 帮玩家操作）
+fishnet_lobby_create({ name: "周五桌游夜" })   # → code，如 "K7QX2M"
+fishnet_lobby_status()                        # 成员列表（3 秒一刷新）
+fishnet_lobby_close()                         # 散场，凭证全灭
+
+# 管理页 / 面板（本机回环）
+POST /ui/lobby-create   { name?, ttlMin?, scopes? }
+POST /ui/lobby-join     { code, host? }       # host 可选：跨网段广播不到时手动填
+POST /ui/lobby-close / POST /ui/lobby-leave
+```
+
+独立节点场景：朋友拿到自包含节点包后双击 start 脚本，在欢迎入口输入 6 位码即可进场（start 内置输码入口见 0.18.0-rc.2；rc.1 先用管理页输码）。权限、生命周期、防爆破与跨网段说明详见 [docs/lobby.md](./docs/lobby.md)。
+
 ## 能力
 
 | 能力 | 工具 | 说明 |
