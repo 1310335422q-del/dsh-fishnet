@@ -51,16 +51,21 @@ POST /ui/lobby-close / POST /ui/lobby-leave
 
 独立节点场景：朋友拿到自包含节点包后双击 start 脚本，在欢迎入口输入 6 位码即可进场（start 内置输码入口见 0.18.0-rc.2；rc.1 先用管理页输码）。权限、生命周期、防爆破与跨网段说明详见 [docs/lobby.md](./docs/lobby.md)。
 
-## 跨网会话大厅（Windows 包分发）
+## 跨网局域网大厅（单包通用 · Windows）
 
-跨公网的「按局联机」：有公网入口的机器当**会话服务器**，管理员建房拿 6 位房间码，`tools/make-session-batch.mjs` 为每个席位生成定制的 Windows 压缩包（房间码/服务器/席位名全部内置，可选内置 ZeroTier 安装包与便携 Node）。朋友解压双击 `start-session.bat` 即自动认领席位；凑满 `expectedMin`（默认 2 人）自动激活——成员被授权进一个私有 ZeroTier 虚拟局域网 + 服务器本机创建 fishnet 临时大厅，随后下发席位凭证。激活后房间**持久运行到散场**：期间任何人凭码仍可动态加入（即刻授权 + admit），roster 通过长轮询实时刷新；管理员 close 后 ZT 网络删除、大厅散场、席位凭证（全程只在 RAM）全员蒸发。
+跨公网联机不需要按人做包：有公网入口的机器当**会话服务器**，`tools/make-session-batch.mjs --home --server=...` 为整台服务器只生成**一个**通用 Windows 压缩包，复制给谁都能用。参与者解压双击 `start-session.bat` 就会自动连上服务器并加入**同一个局域网大厅**——不用房间码、不用输任何东西；同一时段连上同一台服务器的人都在一个厅里。
+
+- 只有 1 人：大厅保留 10 分钟；期间第二个人进来即自动激活并持久维持（ZeroTier 虚拟局域网 + fishnet 临时大厅，2 人起一直有效）。
+- 2 人及以上：持续有效，随时可以再有新朋友双击同一个包加入；直到最后一人离开或管理员关闭。
+- 散场即焚：ZT 网络删除、大厅凭证蒸发，磁盘零残留。
 
 ```
-建房(6位码) → 分发席位包 → 双击 start-session.bat → claim 席位
-  → 凑满 2 人自动激活（ZT 虚拟局域网 + fishnet 大厅）→ 在线协作 → admin close 散场即焚
+生成唯一通用包 → 发给任意多人 → 双击 start-session.bat
+  → 1 人等待（10 分钟保留）→ 第 2 人自动开厅（虚拟局域网 + 临时大厅）
+  → 2 人以上持续维持，随时可加入 → 最后一人离开/管理员关闭即散场
 ```
 
-客户端对公网只需出站 HTTPS，无公网 IP 要求；scopes 最小权限、限速与审计同临时大厅。详见 [docs/windows-session.md](./docs/windows-session.md)。
+客户端对公网只需出站 HTTPS，无公网 IP 要求；scopes 最小权限（默认 status/http）、限速与审计同临时大厅。按房间码分席位的老模式（`--code`/`--names`）仍保留兼容。详见 [docs/windows-session.md](./docs/windows-session.md)。
 
 ## 能力
 

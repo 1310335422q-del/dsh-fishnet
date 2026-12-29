@@ -363,3 +363,97 @@ test('session/server.mjs 路由冒烟：admin 门控、claim/wait/status/close/a
     server.close()
   }
 })
+
+test('常设大厅：无码自动创建，单人保留 10 分钟；第 2 人起激活并持久，晚到者直接加入', async () => {
+  const { broker, zt, lobby, clock } = makeBroker()
+  // 不传房间码：自动进入（按需创建）服务器的常设大厅
+  const a = await claim(broker, { name: 'Alice', publicKey: 'home-pa', ztMemberId: 'aaaaaaaaaa' })
+  assert.equal(a.ok, true)
+  assert.match(a.roomCode, /^[A-Z0-9]{6}$/)
+  const homeCode = a.roomCode
+  assert.equal(a.activated, false)
+  const st1 = await broker.roomStatus(homeCode, 'T'.repeat(32))
+  assert.equal(st1.home, true)
+  assert.equal(st1.expiresAt, clock.value + 10 * 60000, '单人只保留 10 分钟')
+
+  // 第二个人用同一个包（无码）连接 → 进入同一个常设大厅并激活
+  const b = await claim(broker, { name: 'Bob', publicKey: 'home-pb', ztMemberId: 'bbbbbbbbbb' })
+  assert.equal(b.roomCode, homeCode)
+  assert.equal(b.activated, true)
+  assert.equal(b.memberCount, 2)
+  assert.equal(zt.calls.created.length, 1, '整个服务器只有一个常设大厅网络')
+  assert.equal(lobby.created.length, 1)
+
+  // 2 人以上：不再计时，过 2 小时仍有效
+  const st2 = await broker.roomStatus(homeCode)
+  assert.equal(st2.expiresAt, 0)
+  clock.value += 2 * 3600 * 1000
+  const st3 = await broker.roomStatus(homeCode)
+  assert.equal(st3.ok, true)
+  assert.equal(st3.activated, true)
+  assert.equal(st3.memberCount, 2)
+
+  // 第三个人随时（窗口内）连接 → 直接进这个既有大厅，不新建网络/大厅
+  const c = await claim(broker, { name: 'Carol', publicKey: 'home-pc', ztMemberId: 'cccccccccc' })
+  assert.equal(c.roomCode, homeCode)
+  assert.equal(c.activated, true)
+  assert.equal(c.memberCount, 3)
+  assert.equal(zt.calls.created.length, 1)
+  assert.equal(lobby.created.length, 1)
+})
+
+test('常设大厅：单人 10 分钟到期自动散场（删 ZT 网），之后再来开新的常设大厅', async () => {
+  const { broker, zt, clock } = makeBroker()
+  const a = await claim(broker, { name: 'Alice', publicKey: 'solo-pa', ztMemberId: 'aaaaaaaaaa' })
+  const oldCode = a.roomCode
+  clock.value += 10 * 60000 + 1000
+  const gone = await broker.wait({ roomCode: oldCode, sinceVersion: 0, timeoutMs: 100, ip: '3.3.3.3' })
+  assert.equal(gone?.gone, true)
+  assert.equal(gone.reason, 'room_expired')
+  await sleep(30)
+  assert.ok(zt.calls.deleteNetwork.includes(a.ztNwid), '过期常设大厅应删掉 ZT 网络')
+  const st = await (async () => { try { return await broker.roomStatus(oldCode) } catch (e) { return e } })()
+  assert.equal(st?.status ?? 404, 404)
+  // 下一个人连进来（无码）→ 创建新的常设大厅
+  const b = await claim(broker, { name: 'Bob', publicKey: 'solo-pb', ztMemberId: 'bbbbbbbbbb' })
+  assert.notEqual(b.roomCode, oldCode)
+  assert.equal(b.activated, false)
+})
+
+test('常设大厅：激活后只剩 1 人 → 重新计 10 分钟；补人回来恢复持久；全离开立即散场', async () => {
+  const { broker, zt, lobby, clock } = makeBroker()
+  const a = await claim(broker, { name: 'Alice', publicKey: 'g-pa', ztMemberId: 'aaaaaaaaaa' })
+  const b = await claim(broker, { name: 'Bob', publicKey: 'g-pb', ztMemberId: 'bbbbbbbbbb' })
+  const code = a.roomCode
+  assert.equal(b.activated, true)
+
+  // 一人离开 → 剩 1 人，进入 10 分钟保留
+  const lv = await broker.leave({ roomCode: code, seatId: b.seatId, key: 'g-pb', ip: '4.4.4.4' })
+  assert.equal(lv.ok, true)
+  assert.equal(lv.memberCount, 1)
+  const st = await broker.roomStatus(code, 'T'.repeat(32))
+  assert.equal(st.expiresAt, clock.value + 10 * 60000)
+
+  // 保留期内又来人 → 回到 2 人，恢复持久
+  const c = await claim(broker, { name: 'Carol', publicKey: 'g-pc', ztMemberId: 'cccccccccc' })
+  assert.equal(c.roomCode, code)
+  assert.equal(c.memberCount, 2)
+  const st2 = await broker.roomStatus(code)
+  assert.equal(st2.expiresAt, 0)
+
+  // 再降到 1 人后拖过 10 分钟 → 自动散场
+  await broker.leave({ roomCode: code, seatId: c.seatId, key: 'g-pc', ip: '4.4.4.5' })
+  clock.value += 10 * 60000 + 1000
+  const gone = await broker.wait({ roomCode: code, sinceVersion: 0, timeoutMs: 100, ip: '4.4.4.6' })
+  assert.equal(gone?.gone, true)
+  await sleep(30)
+  assert.ok(zt.calls.deleteNetwork.includes(a.ztNwid))
+  assert.ok(lobby.closed.length >= 1)
+
+  // 全新一轮：2 人后全部退出 → 立即散场
+  const d = await claim(broker, { name: 'Dave', publicKey: 'g-pd', ztMemberId: 'dddddddddd' })
+  const e = await claim(broker, { name: 'Eve', publicKey: 'g-pe', ztMemberId: 'eeeeeeeeee' })
+  await broker.leave({ roomCode: d.roomCode, seatId: d.seatId, key: 'g-pd', ip: '4.4.4.7' })
+  await broker.leave({ roomCode: d.roomCode, seatId: e.seatId, key: 'g-pe', ip: '4.4.4.8' })
+  await assert.rejects(() => broker.roomStatus(d.roomCode), (err) => err.status === 404)
+})

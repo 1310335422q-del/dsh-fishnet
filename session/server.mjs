@@ -254,8 +254,15 @@ if (isMain) {
     console.log(`store=${storeFile} device=${deviceId} lobbyHost=${wantLobby ? 'on' : 'off'}`)
   })
 
+  // 周期巡检：常设大厅「单人保留 10 分钟」到期后自动散场（删 ZT 网 + 关大厅）
+  const housekeeping = setInterval(() => {
+    try { broker.housekeep?.() } catch (err) { console.warn('[fishnet-session] housekeep 失败:', err?.message || err) }
+  }, 30000)
+  housekeeping.unref?.()
+
   function shutdown(signal) {
     console.log(`fishnet session broker shutting down (${signal})`)
+    clearInterval(housekeeping)
     server.close(() => process.exit(0))
     setTimeout(() => process.exit(1), 5000).unref()
   }

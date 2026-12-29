@@ -2,11 +2,12 @@
 /**
  * fishnet-session —— Windows 会话大厅客户端入口。
  *
- * 拿到房间码后：预启动本机 fishnet daemon（可选）→ runSession 自动
- * 认领席位 → 等激活 → ZeroTier 虚拟局域网 → 大厅凭证采纳 → 在线显示。
+ * 直接运行（无需房间码）即加入服务器的「常设大厅」；也可以带房间码加入指定房间。
+ * 流程：预启动本机 fishnet daemon（可选）→ 认领席位 → 等激活 →
+ * ZeroTier 虚拟局域网 → 大厅凭证采纳 → 在线显示。
  *
  * 用法：
- *   node bin/fishnet-session.mjs --code=XXXXXX [--name=我的电脑]
+ *   node bin/fishnet-session.mjs [--code=XXXXXX] [--name=我的电脑]
  *        [--server=https://fishnet.idealcity.site] [--ctl-port=39799]
  *        [--state-dir=~/.dsh/fishnet]
  *
@@ -23,12 +24,11 @@ import { runSession, DEFAULT_SERVER } from '../lib/client/session-client.js'
 const USAGE = `fishnet-session —— Windows 会话大厅客户端
 
 用法：
-  node bin/fishnet-session.mjs --code=XXXXXX [选项]
-
-必填：
-  --code=XXXXXX      6 位会话房间码（由房主/会话服务器下发）
+  node bin/fishnet-session.mjs [选项]
 
 可选：
+  --code=XXXXXX      6 位会话房间码（省略则加入服务器常设大厅 —— 同一个包谁都能用）
+
   --name=我的电脑    本机显示名（默认取主机名）
   --server=URL       会话服务器地址（默认 ${DEFAULT_SERVER}）
   --ctl-port=N       本机 fishnet daemon 的 ctl 端口（默认 39799）
@@ -94,7 +94,7 @@ async function main() {
     if (camel !== k && !(camel in args)) args[camel] = args[k]
   }
   const code = String(args.code || '').trim().toUpperCase()
-  if (!/^[A-Z0-9]{6}$/.test(code)) {
+  if (code && !/^[A-Z0-9]{6}$/.test(code)) {
     console.error(USAGE)
     process.exit(1)
   }

@@ -1,6 +1,6 @@
 {
   "name": "dsh-fishnet",
-  "version": "0.19.0",
+  "version": "0.20.0",
   "description": "A device control plane for agents on your LAN: DSH instances discover and pair with each other, exposing remote exec, files, long-running jobs, workspace sync, scoped permissions with full auditing, an MCP bridge (Claude Code, Cursor), and ephemeral join-by-code lobbies — peer-to-peer, no server required.",
   "type": "module",
   "main": "lib/index.js",
@@ -29,7 +29,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs test/fanout.test.mjs test/sse.test.mjs test/mcp-server.test.mjs test/standalone.test.mjs test/lobby.test.mjs test/zt.test.mjs test/session-package.test.mjs test/session-client.test.mjs test/session-e2e.test.mjs"
+    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs test/fanout.test.mjs test/sse.test.mjs test/mcp-server.test.mjs test/standalone.test.mjs test/lobby.test.mjs test/zt.test.mjs test/session-broker.test.mjs test/session-package.test.mjs test/session-client.test.mjs test/session-e2e.test.mjs"
   },
   "keywords": [
     "dsh-plugin",

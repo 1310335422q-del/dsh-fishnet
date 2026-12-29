@@ -33,6 +33,7 @@ test('buildSessionPackage 产出会话包结构与内置房间码', () => {
     assert.ok(fs.existsSync(path.join(built.rootDir, 'redist', '说明.md')))
     assert.ok(fs.existsSync(path.join(built.rootDir, 'lib')))
     assert.ok(fs.existsSync(path.join(built.rootDir, 'node_modules')))
+    assert.ok(fs.existsSync(path.join(built.rootDir, 'bin', 'fishnet-session.mjs')), '包里必须带客户端入口 bin/fishnet-session.mjs')
     // 包归档确实生成
     assert.ok(fs.existsSync(built.archive))
     assert.ok(['zip', 'tgz'].includes(built.format))
@@ -68,6 +69,36 @@ test('buildSessionPackage 产出会话包结构与内置房间码', () => {
     } else {
       const tar = spawnSync('tar', ['tzf', built.archive])
       assert.equal(tar.status, 0, 'tgz 应可列出')
+    }
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true })
+  }
+})
+
+test('buildSessionPackage home 模式：每台服务器一个通用包（无房间码）', () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), 'fishnet-session-home-test-'))
+  try {
+    const built = buildSessionPackage({
+      outDir: out,
+      serverUrl: 'https://fishnet.idealcity.site',
+      home: true,
+      version: VERSION,
+      logger: () => {},
+    })
+    assert.equal(built.dirName, `fishnet-session-home-${VERSION}`)
+    assert.ok(fs.existsSync(built.archive))
+    const bat = fs.readFileSync(path.join(built.rootDir, 'start-session.bat'), 'utf8')
+    assert.ok(bat.includes('--server=https://fishnet.idealcity.site'), 'bat 应含服务器地址')
+    assert.ok(!bat.includes('--code='), '通用包不应含房间码')
+    assert.ok(!bat.includes('--name='), '通用包不应绑定席位名')
+    assert.ok(bat.includes('--server=https://fishnet.idealcity.site"') || bat.includes('--server=https://fishnet.idealcity.site\r\n'), '启动命令应按通用模式生成')
+    const guide = fs.readFileSync(path.join(built.rootDir, '快速上手-session.md'), 'utf8')
+    assert.ok(guide.includes('通用包'), '指南应说明这是通用包')
+    assert.ok(guide.includes('10 分钟'), '指南应说明单人保留 10 分钟')
+    assert.ok(fs.existsSync(path.join(built.rootDir, 'bin', 'fishnet-session.mjs')), '通用包必须带客户端入口')
+    // 安全：通用包不得夹带任何密钥/令牌
+    for (const banned of ['BEGIN PRIVATE KEY', 'api_key', 'apiKey', 'ghp_', 'npm_']) {
+      assert.ok(!guide.includes(banned))
     }
   } finally {
     fs.rmSync(out, { recursive: true, force: true })

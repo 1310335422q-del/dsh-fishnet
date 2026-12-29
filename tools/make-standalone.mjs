@@ -371,12 +371,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     if (args.includes('--session')) {
       // 会话定制包：node tools/make-standalone.mjs --session --server=... --code=... --name=席位名
+      // 或通用包：  node tools/make-standalone.mjs --session --home --server=...
       //            [--out dist] [--zt-msi 路径] [--embed-node <便携node目录>]
       const built = buildSessionPackage({
         outDir,
         serverUrl: flag('--server'),
         roomCode: flag('--code'),
         seatName: flag('--name'),
+        home: args.includes('--home'),
         version,
         ztMsiPath: flag('--zt-msi'),
         embedNode: args.includes('--embed-node') ? (flag('--embed-node') || true) : undefined,
@@ -417,13 +419,17 @@ function copySessionBundleCore(rootDir, version, log) {
  * 生成 start-session.bat（CRLF、逐行中文注释）。
  * 会话参数直接写进脚本：朋友解压双击 → 自动装 ZeroTier → 凭房间码入厅。
  */
-function writeStartSessionBat(dest, { serverUrl, roomCode, seatName }) {
+function writeStartSessionBat(dest, { serverUrl, roomCode, seatName, home = false }) {
   const lines = [
     '@echo off',
     'chcp 65001 >nul',
     'rem ============================================================',
-    `rem fishnet 会话大厅 —— ${seatName} 的一键入厅脚本`,
-    `rem 房间码 ${roomCode} 已写在本脚本里，双击即可，无需任何输入。`,
+    home
+      ? 'rem fishnet 局域网大厅 —— 通用入厅脚本（同一个包可发给所有人）'
+      : `rem fishnet 会话大厅 —— ${seatName} 的一键入厅脚本`,
+    home
+      ? 'rem 无需房间码：双击即可连接服务器并加入常设大厅（单人保留 10 分钟，2 人即持久）。'
+      : `rem 房间码 ${roomCode} 已写在本脚本里，双击即可，无需任何输入。`,
     'rem ============================================================',
     '',
     'rem 切到本脚本所在目录（zip 解压出来的根目录）',
@@ -471,8 +477,12 @@ function writeStartSessionBat(dest, { serverUrl, roomCode, seatName }) {
     ')',
     '',
     ':join',
-    'rem ---- 第 3 步：凭房间码入厅（房间码已内置，无需输入）----',
-    `"%NODE_BIN%" bin\\fishnet-session.mjs --server=${serverUrl} --code=${roomCode} --name=${seatName}`,
+    home
+      ? 'rem ---- 第 3 步：无码加入服务器常设大厅（同一个包谁都能用）----'
+      : 'rem ---- 第 3 步：凭房间码入厅（房间码已内置，无需输入）----',
+    home
+      ? `"%NODE_BIN%" bin\\fishnet-session.mjs --server=${serverUrl}`
+      : `"%NODE_BIN%" bin\\fishnet-session.mjs --server=${serverUrl} --code=${roomCode} --name=${seatName}`,
     'rem ---- 结束：pause 保住窗口，方便看报错信息 ----',
     'pause',
     '',
@@ -518,18 +528,19 @@ export function buildSessionPackage({
   serverUrl,
   roomCode,
   seatName,
+  home = false,
   version = '0.0.0',
   ztMsiPath,
   embedNode,
   logger,
 } = {}) {
   const log = asLogger(logger)
-  if (!serverUrl || !roomCode || !seatName) {
-    throw new Error('buildSessionPackage 需要 serverUrl、roomCode、seatName 三个参数')
+  if (!serverUrl || (!home && (!roomCode || !seatName))) {
+    throw new Error('buildSessionPackage 需要 serverUrl；通用包加 home:true，否则还需 roomCode、seatName')
   }
   const absOut = path.isAbsolute(outDir) ? outDir : path.join(REPO, outDir)
   fs.mkdirSync(absOut, { recursive: true })
-  const dirName = `fishnet-session-${seatName}-${version}`
+  const dirName = home ? `fishnet-session-home-${version}` : `fishnet-session-${seatName}-${version}`
   const rootDir = path.join(absOut, dirName)
   fs.rmSync(rootDir, { recursive: true, force: true })
   fs.mkdirSync(rootDir, { recursive: true })
@@ -540,9 +551,11 @@ export function buildSessionPackage({
 
   // 2) bin 会话入口占位说明（bin/fishnet-session.mjs 由会话 worker 并行开发，脚本按约定调用）
   fs.mkdirSync(path.join(rootDir, 'bin'), { recursive: true })
+  // 把真正的客户端入口复制进去（之前只建了空目录，双击 start-session.bat 会找不到 bin\fishnet-session.mjs）
+  fs.copyFileSync(path.join(REPO, 'bin', 'fishnet-session.mjs'), path.join(rootDir, 'bin', 'fishnet-session.mjs'))
 
-  // 3) start-session.bat：房间码/服务器/席位名全部内置
-  writeStartSessionBat(path.join(rootDir, 'start-session.bat'), { serverUrl, roomCode, seatName })
+  // 3) start-session.bat：通用包只内置服务器地址；按席位包额外内置房间码/席位名
+  writeStartSessionBat(path.join(rootDir, 'start-session.bat'), { serverUrl, roomCode, seatName, home })
 
   // 4) redist\：ZeroTier msi（可选）+ 下载说明
   const redist = path.join(rootDir, 'redist')
@@ -555,7 +568,7 @@ export function buildSessionPackage({
     '- 官网下载页：<https://www.zerotier.com/download/>（选 **Microsoft Windows** 版，32/64 位 .msi 直链）',
     '- 下载后把文件重命名为 `ZeroTier.msi` 放到本目录，然后重新运行 `start-session.bat` 即可静默安装。',
     `- 本包生成时的服务器地址：${serverUrl}`,
-    `- 本包生成时的房间码：${roomCode}`,
+    home ? '- 本包是通用包：无需房间码，同一台服务器的所有人共用这一个包。' : `- 本包生成时的房间码：${roomCode}`,
     '- 若包内已附带 ZeroTier.msi，其 sha256 见同目录的 `ZeroTier.msi.sha256`。',
     '',
   ].join('\n')
@@ -582,7 +595,7 @@ export function buildSessionPackage({
   }
 
   // 6) 会话版快速上手（中文 4 步 + 安全段 + FAQ）
-  const guide = `# fishnet 会话大厅 · 快速上手（${seatName} 席位）
+  let guide = `# fishnet 会话大厅 · 快速上手（${seatName} 席位）
 
 欢迎！这是一份**为你定制的入厅包**：房间码 \`${roomCode}\` 已经内置在
 \`start-session.bat\` 里，不需要记、不需要输入。
@@ -621,6 +634,14 @@ A：说明 ZeroTier 没装成功。手动运行 \`redist\\ZeroTier.msi\` 安装�
 A：本脚本结尾有 pause，正常会停住等按键。若闪退，右键用「在终端中打开」
 手动运行 \`node bin\\fishnet-session.mjs\` 查看报错。
 `
+  if (home) {
+    // 通用包：不绑定房间码/席位名，同一个包可复制给所有人
+    guide = guide
+      .replace(`# fishnet 会话大厅 · 快速上手（${seatName} 席位）`, '# fishnet 局域网大厅 · 快速上手（通用包）')
+      .replace(/欢迎！[\s\S]*?不需要记、不需要输入。/, '这是一个**通用入厅包**：不需要房间码，发给几个人都行。谁双击它，就连到同一台服务器；同一时段连接这台服务器的人自动进入同一个局域网大厅。')
+      .replace('3. **等队友**：窗口显示「已连接服务器」后，等房主把其他席位的包发给其余队友，各自双击即可。', '3. **等队友**：窗口显示「已连接服务器」后，把这同一个包发给队友，各自双击即可；只有 1 人时大厅保留 10 分钟，2 人及以上进入大厅后持续有效。')
+      .replace('4. **进大厅**：全部席位到齐后即可开始协作；散场时直接关掉本窗口即可。', '4. **进大厅**：2 人起自动开厅（虚拟局域网 + 临时大厅）；散场时关闭窗口，最后一人离开会自动散场。')
+  }
   fs.writeFileSync(path.join(rootDir, '快速上手-session.md'), guide)
 
   // 7) 打 zip（无 powershell 回退 tar.gz）

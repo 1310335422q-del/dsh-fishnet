@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.20.0] - 2026-12-29
+
+### Added
+
+- **常设局域网大厅（每台服务器一个通用包）**：`node tools/make-session-batch.mjs --home --server=<URL>` 生成**唯一一个**通用 Windows 包，同一个包可复制给任意多人；解压双击 `start-session.bat` 即自动连接服务器加入同一个大厅（无需房间码/席位名）。大厅由服务器按需创建：**只有 1 人时保留 10 分钟**，**2 人及以上自动激活并持久维持**（含 ZeroTier 虚拟局域网 + fishnet 临时大厅），期间任何人随时连接都进入同一个大厅；最后一人离开或管理员关闭即散场。会话服务 `/v1/session/claim` 不传房间码即走常设大厅，原按房间码分发方式保持兼容。
+
 ## [0.19.0] - 2026-12-29
 
 ### Added
