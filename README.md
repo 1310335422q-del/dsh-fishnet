@@ -83,6 +83,7 @@ POST /ui/lobby-close / POST /ui/lobby-leave
 | 长任务 | `fishnet_run` / `fishnet_job` | 起 Job 立即返回 jobId；status/logs（游标）/stop/list |
 | 事件流 | `fishnet_stream_append` / `fishnet_stream_read` | append-only JSONL，seq 游标，最长 25s 长轮询 |
 | 二进制 | `fishnet_file_get` / `fishnet_file_put` | base64 分块，256KB/块，sha256 校验 |
+| **单文件复制** | `fishnet_file_copy` | 按路径上传/下载（≤16 MiB），内容不进模型上下文，不覆盖 |
 | **目录同步** | `fishnet_ws_sync` | 清单比对 + 双向增量，冲突留两份，删除同步可关 |
 | **MCP 桥** | `bin/mcp-server.mjs` | 零依赖 stdio MCP server，Claude Code / Cursor 直连配对设备；详见 [docs/mcp.md](./docs/mcp.md) |
 | **批量 fan-out** | `fishnet_fanout` | 一条命令并发 N 台设备（默认并发 4），exec/ping 聚合结果；详见 [docs/fanout.md](./docs/fanout.md) |
@@ -90,6 +91,10 @@ POST /ui/lobby-close / POST /ui/lobby-leave
 | 本机 HTTP | `fishnet_http` | 只代理 127.0.0.1 白名单端口/路径 |
 | 文件 | `fishnet_read/write/list` | 文本，限制在 root 内 |
 | 运维 | `fishnet_status` / `fishnet_audit` / `fishnet_unpair` / `fishnet_push_plugin` | 状态、审计、解绑、推插件 |
+
+## 单文件复制
+
+`fishnet_file_copy` 传单个文件，只把路径和回执交给模型。例：`{ peer, direction: "push", localPath: "/home/me/fishnet/report.pdf", remotePath: "inbox/report.pdf" }`。`pull` 反向复制，参数名不变。两端均须支持该工具协议，路径受各自 Fishnet 根目录约束，目标父目录必须已存在且支持硬链接。工具校验 SHA-256 后才发布文件，任何同名目标都不覆盖。尚不支持单独的 SSH 对端；不要为此改用 Base64 工具搬运文件。
 
 ## 工作区同步（0.11）
 

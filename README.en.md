@@ -79,10 +79,15 @@ Human-facing LAN views: declare directories in `shares` and paired peers can bro
 | Long jobs | `fishnet_run` / `fishnet_job` | Start a job and get a jobId immediately; status/logs (cursor)/stop/list |
 | Event streams | `fishnet_stream_append` / `fishnet_stream_read` | append-only JSONL, seq cursor, up to 25s long polling |
 | Binary | `fishnet_file_get` / `fishnet_file_put` | base64 chunks, 256KB/chunk, sha256 verified |
+| **Single-file copy** | `fishnet_file_copy` | Copy by path (≤16 MiB); no payload in model context, no overwrite |
 | **Workspace sync** | `fishnet_ws_sync` | manifest diff + bidirectional increment, conflicts kept as two files, deletable sync is opt-in |
 | Loopback HTTP | `fishnet_http` | proxies only allowlisted 127.0.0.1 ports/paths |
 | Files | `fishnet_read/write/list` | text, confined to the root |
 | Ops | `fishnet_status` / `fishnet_audit` / `fishnet_unpair` / `fishnet_push_plugin` | status, audit, unpair, plugin push |
+
+## Single-file copy
+
+Use `fishnet_file_copy` with `{ peer, direction: "push", localPath: "/home/me/fishnet/report.pdf", remotePath: "inbox/report.pdf" }`. Use `pull` for the reverse direction without swapping parameter names. Both Fishnet nodes must support the copy protocol. Each path is confined to its own node's configured root, and the destination parent must already exist and support hard links. The target becomes visible only after SHA-256 verification; existing targets are never overwritten. SSH-only peers are not supported.
 
 ## 0.17 highlights
 

@@ -29,7 +29,7 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "test": "node --test test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs test/fanout.test.mjs test/sse.test.mjs test/mcp-server.test.mjs test/standalone.test.mjs test/lobby.test.mjs test/zt.test.mjs test/session-broker.test.mjs test/session-package.test.mjs test/session-client.test.mjs test/session-e2e.test.mjs test/doctor.test.mjs test/shares.test.mjs test/neighbor-ui.test.mjs"
+    "test": "node --test test/file-copy.test.mjs test/peer-transport.test.mjs test/network.test.mjs test/relay.test.mjs test/relay-server.test.mjs test/security-scope.test.mjs test/manual-seed.test.mjs test/release-orchestration.test.mjs test/invite.test.mjs test/fanout.test.mjs test/sse.test.mjs test/mcp-server.test.mjs test/standalone.test.mjs test/lobby.test.mjs test/zt.test.mjs test/session-broker.test.mjs test/session-package.test.mjs test/session-client.test.mjs test/session-e2e.test.mjs test/doctor.test.mjs test/shares.test.mjs test/neighbor-ui.test.mjs"
   },
   "keywords": [
     "dsh-plugin",
