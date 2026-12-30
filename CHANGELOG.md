@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.21.0-rc.1] - 2026-12-30
+
+### Added
+
+- **网络自检 `fishnet_doctor`**：只读体检（网卡/服务探活/UDP 广播自环/对端可达/时钟偏移/信任表/ZeroTier 控制器），输出中文体检报告与修复建议；面板与管理页新增「网络自检」卡片（借鉴人类向局域网工具的诊断体验，不做自动改网）。
+- **共享目录声明 `shares`**：配置声明愿意被浏览的目录（`[{path, name, read, write}]`），不声明则行为与 0.20 完全一致；新增签名路由 `GET /fishnet/shares` 与回环聚合 `GET /fishnet/api/shares`（/ui/* 同名）。
+- **网络邻居**：面板/管理页浏览已配对设备的共享目录（芯片 → 面包屑下钻 → 文本预览/复制路径），复用现有 fs 路由与权限链；新增回环代理 `POST /fishnet/api/list|read {peer, path}`。
+- **总览升级**：status 响应新增 `nics` 网卡列表；面板总览显示本机网络环境（缺失字段自动隐藏，向前兼容）。
+
 ## [0.20.1] - 2026-12-29
 
 ### Fixed

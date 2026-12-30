@@ -63,7 +63,13 @@ Generate the single generic package → share it with anyone → double-click st
 
 On the public side, clients only need outbound HTTPS — no public IP or inbound ports. Scopes (default `status`/`http`), rate limits and auditing follow the ephemeral lobby. The older per-seat mode with room codes (`--code` / `--names`) remains supported. See [docs/windows-session.md](./docs/windows-session.md) (Chinese) for the full guide.
 
+## Neighbor & doctor (0.21)
+
+Human-facing LAN views: declare directories in `shares` and paired peers can browse them from the "Network Neighbor" card (reuses the existing pairing + file.read chain; undeclared = not visible). `fishnet_doctor` runs a read-only network check (peer reachability, clock skew, UDP broadcast loopback, ZeroTier controller) and prints a Chinese report with fix hints.
+
 ## Capabilities
+
+
 
 | Capability | Tool | Notes |
 |---|---|---|

@@ -67,7 +67,13 @@ POST /ui/lobby-close / POST /ui/lobby-leave
 
 客户端对公网只需出站 HTTPS，无公网 IP 要求；scopes 最小权限（默认 status/http）、限速与审计同临时大厅。按房间码分席位的老模式（`--code`/`--names`）仍保留兼容。详见 [docs/windows-session.md](./docs/windows-session.md)。
 
+## 网络邻居与自检（0.21）
+
+面向人的局域网视图：配置 `shares` 声明愿意被浏览的目录后，朋友的面板「网络邻居」里就能点开浏览（复用现有配对 + file.read 权限链，不声明不可见）；`fishnet_doctor` 一条命令给出网络体检报告（对端可达、时钟偏移、广播自环等，只诊断不自动改网）。
+
 ## 能力
+
+
 
 | 能力 | 工具 | 说明 |
 |---|---|---|
