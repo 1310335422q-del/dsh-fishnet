@@ -308,6 +308,149 @@ test('client.js 源码：邻居/自检卡片接线与空态/预览文案', async
   assert.ok(src.includes('二进制或过大，仅支持文本预览'), '预览失败文案')
 })
 
+// ============ clientBuildView（一键生成客户端）============
+function cbModel(over) {
+  return Object.assign({
+    flavor: 'dsh', role: 'operator', minutes: 30, deviceTtl: 0, profile: 'web', host: '',
+    busy: false, msg: '', err: '', build: null, now: 0,
+  }, over)
+}
+function cbHandlers(log) {
+  return {
+    onFlavor: (v) => log.push(['flavor', v]),
+    onRole: (v) => log.push(['role', v]),
+    onMinutes: (v) => log.push(['minutes', v]),
+    onDeviceTtl: (v) => log.push(['deviceTtl', v]),
+    onProfile: (v) => log.push(['profile', v]),
+    onHost: (v) => log.push(['host', v]),
+    onGenerate: () => log.push(['generate']),
+  }
+}
+
+test('clientBuildView：默认表单（形态/角色/有效期选择、角色纯文本说明、主操作与键盘提交）', async () => {
+  const m = await getClientMod()
+  const log = []
+  const tree = m.clientBuildView(cbModel(), cbHandlers(log))
+  assert.ok(hasText(tree, '一键生成客户端'))
+  assert.ok(hasText(tree, '生成客户端'))
+  assert.ok(hasText(tree, '普通成员：浏览共享目录'))
+  assert.ok(hasText(tree, '脚本有效期（分钟）'))
+  assert.ok(hasText(tree, '设备信任'))
+  assert.ok(hasText(tree, '永久：配对长期有效'))
+  assert.ok(hasText(tree, '到期自动解除'))
+  // aria-live=polite 状态区恰好一个
+  assert.equal(all(tree, (n) => n.props['aria-live'] === 'polite').length, 1)
+  // 表单可键盘提交（form onSubmit），主按钮 ≥36px（fn-btn-lg）
+  const form = all(tree, (n) => n.type === 'form')[0]
+  assert.equal(typeof form.props.onSubmit, 'function')
+  const submit = all(tree, (n) => n.type === 'button' && n.props.type === 'submit')[0]
+  assert.ok((submit.props.className || '').includes('fn-btn-lg'))
+  // handlers 接线：四个下拉 onChange 回写状态
+  const selects = all(tree, (n) => n.type === 'select')
+  assert.equal(selects.length, 4)
+  selects[0].props.onChange({ target: { value: 'standalone' } })
+  assert.deepEqual(log[0], ['flavor', 'standalone'])
+  selects[1].props.onChange({ target: { value: 'admin' } })
+  assert.deepEqual(log[1], ['role', 'admin'])
+  selects[2].props.onChange({ target: { value: '10' } })
+  assert.deepEqual(log[2], ['minutes', 10])
+  selects[3].props.onChange({ target: { value: '30' } })
+  assert.deepEqual(log[3], ['deviceTtl', 30])
+})
+
+test('clientBuildView：生成结果（包信息、一次性提示、两平台下载链接）', async () => {
+  const m = await getClientMod()
+  const build = {
+    ok: true, buildId: 'b1', flavor: 'dsh', role: 'operator', profile: 'web',
+    packageVersion: '0.22.0', packageSize: 2048, deviceTtlDays: 30,
+    peerExpiresAt: new Date('2999-01-31T00:00:00Z').getTime(),
+    expiresAt: '2999-01-01T00:00:00Z', oneTime: true,
+    downloads: {
+      linux: 'http://h/fishnet/bootstrap/download/b1/linux',
+      windows: 'http://h/fishnet/bootstrap/download/b1/windows',
+    },
+  }
+  const tree = m.clientBuildView(cbModel({ build, now: 0 }), cbHandlers([]))
+  assert.ok(hasText(tree, 'v0.22.0'))
+  assert.ok(hasText(tree, '2.0 KB'))
+  assert.ok(hasText(tree, m.CB_ONE_TIME))
+  const links = all(tree, (n) => n.type === 'a')
+  assert.equal(links.length, 2)
+  assert.equal(links[0].props.href, build.downloads.linux)
+  assert.equal(links[1].props.href, build.downloads.windows)
+  assert.ok(!links[0].props['aria-disabled'])
+  assert.ok(hasText(links[0], 'Linux'))
+  assert.ok(hasText(links[1], 'Windows'))
+  // 临时设备信任：显示对端配对到期与自动解除说明（与下载链接有效期分开）
+  assert.ok(hasText(tree, '设备信任到'))
+  assert.ok(hasText(tree, '到期自动解除配对（与下载链接有效期分开）'))
+})
+
+test('clientBuildView：永久设备信任不显示到期行', async () => {
+  const m = await getClientMod()
+  const build = {
+    ok: true, buildId: 'b1', flavor: 'dsh', role: 'operator', profile: 'web',
+    packageVersion: '0.22.0', packageSize: 2048, deviceTtlDays: 0, peerExpiresAt: 0,
+    expiresAt: '2999-01-01T00:00:00Z', oneTime: true,
+    downloads: { linux: 'http://h/l', windows: 'http://h/w' },
+  }
+  const tree = m.clientBuildView(cbModel({ build, now: 0 }), cbHandlers([]))
+  assert.ok(!hasText(tree, '设备信任到'))
+})
+
+test('clientBuildView：过期终态（aria-disabled、去掉 href、明确重新生成提示）', async () => {
+  const m = await getClientMod()
+  const build = {
+    ok: true, buildId: 'b1', flavor: 'dsh', role: 'operator', profile: 'web',
+    packageVersion: '0.22.0', packageSize: 2048,
+    expiresAt: '2999-01-01T00:00:00Z', oneTime: true,
+    downloads: { linux: 'http://h/l', windows: 'http://h/w' },
+  }
+  const tree = m.clientBuildView(cbModel({ build, now: new Date('2999-01-02T00:00:00Z').getTime() }), cbHandlers([]))
+  assert.ok(hasText(tree, m.CB_EXPIRED))
+  assert.ok(hasText(tree, '已失效'))
+  const links = all(tree, (n) => n.type === 'a')
+  assert.equal(links.length, 2)
+  for (const l of links) {
+    assert.equal(l.props['aria-disabled'], 'true')
+    assert.equal(l.props.href, undefined)
+  }
+})
+
+test('client.js 源码：一键生成客户端接线与邀请过期终态', () => {
+  const src = fs.readFileSync(path.join(REPO_ROOT, 'lib/client.js'), 'utf8')
+  assert.ok(src.includes("api('/client-build'"), 'DSH 面板走 /fishnet/api/client-build')
+  assert.ok(src.includes('clientBuildBlock()'), '面板渲染一键生成客户端')
+  assert.ok(src.includes("'aria-live': 'polite'"), '状态区 aria-live=polite')
+  assert.ok(src.includes('邀请已过期，二维码已失效'), '邀请过期终态文案')
+  assert.ok(src.includes('deviceTtlDays'), '请求携带 deviceTtlDays')
+  assert.ok(src.includes('body.baseUrl = hm'), 'HTTPS origin 使用 baseUrl，普通主机仍使用 host')
+  assert.ok(src.includes('HTTPS origin（可选）'), '表单提示可指定 TLS 入口')
+  assert.ok(src.includes('默认 HTTP 仅用于可信 LAN/加密隧道'), '表单提示默认传输安全边界')
+  // 旧 .fn-dot 计数角标规则已改名，不再有两条同名 .fn-dot 规则
+  const dotRules = src.split('\n').filter((l) => l.includes("'.fn-dot{"))
+  assert.equal(dotRules.length, 1)
+  assert.ok(src.includes("'.fn-count{"), '计数角标规则改为 .fn-count')
+})
+
+test('ui.js 源码：一键生成客户端卡片（路由、aria-live、36px 主操作、过期文案）', () => {
+  const src = fs.readFileSync(path.join(REPO_ROOT, 'lib/ui.js'), 'utf8')
+  assert.ok(src.includes("post('/ui/client-build'"), '管理页走 /ui/client-build')
+  assert.ok(src.includes('aria-live="polite"'), '状态区 aria-live=polite')
+  assert.ok(src.includes('min-height:36px'), '主操作 ≥36px')
+  assert.ok(src.includes('一次性令牌'), '一次性提示')
+  assert.ok(src.includes('邀请已过期：下载链接已失效'), '过期终态文案')
+  assert.ok(src.includes('id="cb-form"'), '表单可键盘提交')
+  assert.ok(src.includes('普通成员：浏览共享目录'), '角色纯文本说明与 DSH 面板一致')
+  assert.ok(src.includes('邀请已过期，二维码已失效'), '邀请过期终态文案与 DSH 面板一致')
+  assert.ok(src.includes('id="cb-device"'), '设备信任下拉')
+  assert.ok(src.includes('deviceTtlDays'), '请求携带 deviceTtlDays')
+  assert.ok(src.includes('body.baseUrl = hm'), 'HTTPS origin 使用 baseUrl，普通主机仍使用 host')
+  assert.ok(src.includes('HTTPS origin（可选）'), '管理页提示可指定 TLS 入口')
+  assert.ok(src.includes('默认 HTTP 仅用于可信 LAN/加密隧道'), '管理页提示默认传输安全边界')
+  assert.ok(src.includes('脚本有效期（分钟）'), '两种 TTL 文案分开：分钟级为脚本/令牌')
+})
+
 // ============ ui.js 源码兜底断言（管理页）============
 test('ui.js 源码：管理页含邻居/自检区块与路由', () => {
   const src = fs.readFileSync(path.join(REPO_ROOT, 'lib/ui.js'), 'utf8')

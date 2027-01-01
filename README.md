@@ -71,6 +71,10 @@ POST /ui/lobby-close / POST /ui/lobby-leave
 
 面向人的局域网视图：配置 `shares` 声明愿意被浏览的目录后，朋友的面板「网络邻居」里就能点开浏览（复用现有配对 + file.read 权限链，不声明不可见）；`fishnet_doctor` 一条命令给出网络体检报告（对端可达、时钟偏移、广播自环等，只诊断不自动改网）。
 
+## 设备目录台账（0.22）
+
+远端任务不用再每次 `pwd`/`ls`/`find` 找目录：对端用 `dirs` 配置（或 `<root>/.fishnet/dirs.json`）给目录起短名，控制端被动收割每次调用回包里的绝对路径记进本机台账，工具里 `cwd="~别名/子路径"`、`@latest` 直接寻址（别名由对端换算，**绝对路径默认不外泄**，也不进 UDP 广播）。`fishnet_dirs` 查看/刷新/登记/清除台账；未命中会返回候选别名而非硬报错。详见 [docs/dirs.md](./docs/dirs.md)。
+
 ## 能力
 
 
@@ -79,6 +83,7 @@ POST /ui/lobby-close / POST /ui/lobby-leave
 |---|---|---|
 | 发现 | `fishnet_peers` | UDP 广播，显示 RTT 与能力 |
 | 配对 | `fishnet_pair` / `fishnet_pair_accept` / `fishnet_pair_invite` | 6 位码、待配对申请弹窗、扫码/粘贴邀请；新配对默认 `operator` 角色 |
+| **一键客户端** | `fishnet_client_build` | 生成 Linux/macOS shell 与 Windows 双击 BAT；自动校验服务端身份、安装并配对 DSH / standalone 客户端 |
 | 短命令 | `fishnet_exec` | 同步返回，≤900s，输出自动 UTF-8/GBK |
 | 长任务 | `fishnet_run` / `fishnet_job` | 起 Job 立即返回 jobId；status/logs（游标）/stop/list |
 | 事件流 | `fishnet_stream_append` / `fishnet_stream_read` | append-only JSONL，seq 游标，最长 25s 长轮询 |
@@ -170,6 +175,20 @@ fishnet_ws_sync({ peer: "1e4338fa-…", localRoot: "C:/work/sync", remoteDir: "/
 3. **自动配对**：对端 `POST /fishnet/pair/join` 校验 token 后写入信任，两端即可互相操作，无需再输码。
 
 安全属性：token 为 32 字符随机串、单次有效、默认 5 分钟过期；新配对默认 `operator` 角色；join 与 6 位码配对走同一套信任与签名模型，不会绕过角色限制。管理页（回环）也提供同样的创建/加入入口，并在「待配对申请」区块里确认或拒绝别人发来的配对申请。
+
+## 一键生成客户端
+
+目标设备有 DSH 但尚未安装 fishnet 时，服务器可用 `fishnet_client_build` 一次生成 Linux/macOS `.sh` 与 Windows 双击 `.bat`。例如：
+
+```text
+fishnet_client_build({ flavor: "dsh", role: "operator", minutes: 30, profile: "web", baseUrl: "https://fishnet.example.com" })
+```
+
+默认角色为 `operator`；`admin` 可授予更强的远程执行能力。两个平台下载链接共用一个**单次**令牌，请选择其中一个运行。默认脚本有效期 30 分钟；`deviceTtlDays` 可选 1–365 天，到期后自动解除信任，省略或设为 0 表示长期信任。`baseUrl` 可指定无路径的 HTTP(S) origin（例如 TLS 反向代理入口），客户端 join 与脚本下载均使用该地址；不填时用 `host` 或自动检测的 LAN 地址。`standalone` flavor 使用 `release.json.standalone` 指向的独立节点包；构建发布时先运行 `node tools/make-standalone.mjs --out dist`，再将 `fishnet-node-<version>.tgz` 的 sha256/size 写入发布清单。
+
+客户端在安装前校验包 SHA-256，配对响应由服务端持久 Ed25519 身份签名；未匹配 server id、nonce、令牌指纹或角色时会停止。生成的安装脚本包含一次性令牌，下载工件过期或配对成功后服务端删除，请只交给目标设备。跨不可信网络时使用配置了有效证书的 HTTPS `baseUrl`；默认 HTTP 仅用于可信局域网或加密隧道。
+
+操作说明与字段表见 [docs/client-bootstrap.md](./docs/client-bootstrap.md)；standalone stdin 入网见 [docs/standalone.md](./docs/standalone.md)。
 
 ## 通用网络加入
 

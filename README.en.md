@@ -67,6 +67,10 @@ On the public side, clients only need outbound HTTPS — no public IP or inbound
 
 Human-facing LAN views: declare directories in `shares` and paired peers can browse them from the "Network Neighbor" card (reuses the existing pairing + file.read chain; undeclared = not visible). `fishnet_doctor` runs a read-only network check (peer reachability, clock skew, UDP broadcast loopback, ZeroTier controller) and prints a Chinese report with fix hints.
 
+## Device directory registry (0.22)
+
+Remote tasks no longer have to hunt for the working directory: declare short names in the peer's `dirs` config (or `<root>/.fishnet/dirs.json`), the controller passively records absolute paths returned by every call into a local ledger, and tools accept `cwd="~alias/sub"` / `@latest` — aliases are resolved on the peer, absolute paths are not exposed by default and never sent in UDP announcements. `fishnet_dirs` lists/refreshes/remembers/forgets entries; unknown aliases come back as a candidate list instead of a hard error. See [docs/dirs.md](./docs/dirs.md).
+
 ## Capabilities
 
 
@@ -75,6 +79,7 @@ Human-facing LAN views: declare directories in `shares` and paired peers can bro
 |---|---|---|
 | Discovery | `fishnet_peers` | UDP broadcast, shows RTT and capabilities |
 | Pairing | `fishnet_pair` / `fishnet_pair_accept` / `fishnet_pair_invite` | 6-digit code, popup confirm on the peer, QR / paste invites; new pairs default to the `operator` role |
+| **One-click client** | `fishnet_client_build` | Generates Linux/macOS shell and double-clickable Windows BAT; verifies server identity, installs, and pairs DSH or standalone clients |
 | Short commands | `fishnet_exec` | Synchronous, ≤900s, output auto-decoded UTF-8/GBK |
 | Long jobs | `fishnet_run` / `fishnet_job` | Start a job and get a jobId immediately; status/logs (cursor)/stop/list |
 | Event streams | `fishnet_stream_append` / `fishnet_stream_read` | append-only JSONL, seq cursor, up to 25s long polling |
@@ -100,6 +105,18 @@ Skip the 6-digit code entirely, in three steps:
 3. **Automatic pairing**: the peer's `POST /fishnet/pair/join` validates the token and writes trust; both sides can operate each other without typing a code.
 
 Security properties: the token is a 32-character random string, single-use, expiring after 5 minutes by default; new pairs default to the `operator` role; join goes through the same trust and signing model as code pairing, so it never bypasses role limits. A mask popup appears on the peer for incoming pairing requests (allow / reject / later), with the pending-request poll interval shortened to 3s.
+
+### One-click client generation
+
+For a DSH profile that does not yet have Fishnet, call:
+
+```text
+fishnet_client_build({ flavor: "dsh", role: "operator", minutes: 30, profile: "web", baseUrl: "https://fishnet.example.com" })
+```
+
+The server creates a Linux/macOS `.sh` and a Windows double-clickable `.bat`. Both links share one single-use token—run only one. `operator` is the default; `admin` grants broader remote operations. Script/download TTL defaults to 30 minutes. Optional `deviceTtlDays` (1–365) automatically removes the trust later; omitted/0 means permanent. `baseUrl` must be an HTTP(S) origin with no path or credentials; it lets a TLS reverse proxy provide HTTPS URLs for both the artifact download and join. Without it, `host` or the detected LAN address is used. Standalone flavor requires `release.json.standalone` to point at the separate `fishnet-node-<version>.tgz` archive built by `node tools/make-standalone.mjs --out dist`.
+
+The embedded package is SHA-256 checked before joining; the server's signed Ed25519 proof pins the expected Fishnet/network identity and binds the join to a nonce and one-time token. The generated script contains the bearer token: only deliver it to the intended device. Use valid TLS for untrusted networks; default HTTP is for a trusted LAN or encrypted tunnel. See [docs/client-bootstrap.md](./docs/client-bootstrap.md) and [docs/standalone.md](./docs/standalone.md).
 
 ### MCP bridge
 

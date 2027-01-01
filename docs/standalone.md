@@ -95,3 +95,49 @@ bash start.sh
 
 **Q：如何退网？**
 两种方式任选：在 `/ui` 页面点解除配对（保留节点、只断信任）；或直接停掉 start 脚本（彻底离网）。想清干净状态就删 `~/.dsh/fishnet/` 下的信任表。
+
+## 一键入网（--join-stdin，0.23 起）
+
+不想走「UDP 广播 → 控制端发起配对 → 对端点允许」三步时，服务器可以下发一份**启动清单（bootstrap 清单）**，节点把它从 **stdin** 喂进来，先完成配对再自动起 daemon：
+
+```bash
+npx dsh-fishnet-node --join-stdin < bootstrap.json
+# 或源码目录里：
+node lib/daemon/main.js --join-stdin < bootstrap.json
+```
+
+Windows 的双击 `.bat` 包同样支持：包装脚本把清单经 stdin 管道交给节点进程（清单不进 argv/env，也就不进 shell history），BAT 可内嵌一段 PS1 到随机的每用户临时目录执行后清理——stdin 契约对任何启动方式一致。
+
+### 清单 schema（version 1，flavor 'standalone'）
+
+| 字段 | 说明 |
+|---|---|
+| `version` | 固定 `1` |
+| `serverUrl` | 服务器 join 端点基址（`http(s)://host[:port]`） |
+| `serverId` / `serverNetworkId` | 期望的服务端身份 / 网络身份，回执不符即拒绝 |
+| `serverPublicKeyPem` | 服务器持久 Ed25519 网络身份公钥（PEM，SPKI），**钉死**用于验证回执签名 |
+| `token` | 一次性入网令牌；只经 stdin 传递，**不落盘、不打日志** |
+| `role` | 期望配出的角色（operator/admin） |
+| `expiresAt` | 清单过期时间（epoch 毫秒或 ISO 字符串），过期拒绝入网 |
+| `packageVersion` / `packageSha256` | 分发包版本与校验和（可空） |
+| `flavor` | 固定 `standalone` |
+| `buildId`（可选） | 本次分发的构建标识；加入 join 请求作 `bootstrapId`，响应丢失可据此精确重试同一请求 |
+| `peerExpiresAt`（可选） | 配出的信任到期：`0`/缺省=永久，其他为 epoch 毫秒，写入 trust 条目 `expiresAt` |
+
+### 安全模型
+
+- 客户端发起 `POST {serverUrl}/fishnet/pair/join`，请求体 `{token,id,name,key,clientNonce,expectedServerId,expectedNetworkId,bootstrapId?}`；`id` 为本机生成的设备 id（`~/.dsh/fishnet/id`，0600），`bootstrapId` 绑定一次分发以支持精确重试。
+- 回执必须通过 `lib/bootstrap-protocol.js` 的 `verifyJoinResponse` 全套校验：proof 形状 `{protocol:'fishnet-join-v1',serverId,serverNetworkId,clientId,clientNonce,tokenSha256,key,role,issuedAt}` + base64 Ed25519 `signature`（覆盖 `JSON.stringify(proof)`），serverId/serverNetworkId/clientId/clientNonce/tokenSha256/role/issuedAt（±10 分钟窗）逐项核对——**回执验签不过一律拒绝并退出（exit 1），绝不带病启动 daemon**。
+- 成功后原子写（tmp+rename，文件 0600、目录 0700）：设备 `id`、`trust.json` 的服务端 peer 条目（`source=client-bootstrap`，可含 `bootstrapId` / `expiresAt`，保留既有其他 peer）、`manual-peers.json` 的直连兜底条目（保留既有条目）。
+- **幂等重放**：重放同一份清单时，若信任表已记录该 serverId 则不再发 join 请求，直接启动 daemon。
+- token 与 proof.key 绝不写入日志；服务端拒绝时错误信息只回显 error code，不回显 token。
+- **响应丢失可精确重试**：POST 前先在本机 `~/.dsh/fishnet/pair-bootstrap.json` 落盘 `{serverId,bootstrapId,id,key,nonce}`（**绝不写 token**）；全部状态落盘成功后才删除。进程中断后重跑同一清单，会复用 pending 里的 key/nonce 并带 `bootstrapId` 重发，后端按 bootstrapId 幂等受理。
+- **不回显服务端响应原文**：join 非 200 时错误信息只含 HTTP 状态码，防止服务端回显 token。
+
+### 验收命令
+
+```bash
+node --test test/standalone-join.test.mjs
+```
+
+覆盖：正常入网（三件套落盘、权限、既有 peer 保留、token 不入日志）、清单过期（ISO 与 epoch 毫秒）、回执签名无效、serverId 不符、服务端拒绝、幂等重放（含 manual-peers 修复）、普通启动不受影响、pending 记录生命周期与响应丢失重试、peerExpiresAt 语义。

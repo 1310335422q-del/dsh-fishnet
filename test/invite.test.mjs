@@ -9,12 +9,13 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
 import { listenWithFallback } from '../lib/transport.js'
-import { createInvites, createInviteRoutes } from '../lib/invite.js'
+import { createInvites, createInviteRoutes, rankLanHosts } from '../lib/invite.js'
 import { createTrustStore } from '../lib/trust.js'
 import { createAudit } from '../lib/audit.js'
 import { makeKey } from '../lib/crypto.js'
+import { verifyJoinResponse } from '../lib/bootstrap-protocol.js'
 import { httpJson } from '../lib/index.js'
 
 /** 极简 JSON body 读取，行为与 index.js 的 readJson 对齐。 */
@@ -32,6 +33,12 @@ async function startNode({ displayName }) {
   const trust = createTrustStore(path.join(dir, 'trust.json'))
   const audit = createAudit(dir, false)
   const id = randomUUID()
+  const identityPair = generateKeyPairSync('ed25519')
+  const networkIdentity = {
+    deviceId: randomUUID(),
+    publicKey: identityPair.publicKey.export({ type: 'spki', format: 'pem' }),
+    privateKey: identityPair.privateKey,
+  }
   const clock = { value: Date.now() } // 测试里手动拨表模拟过期
   const state = { port: 0, transport: null }
   const invites = createInvites({
@@ -64,6 +71,10 @@ async function startNode({ displayName }) {
     invites, id, selfInfo: () => ({ id, name: displayName }), trust, makeKey, audit,
     isLoopback: (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket?.remoteAddress || ''),
     readJson, httpJson, pendingRequests, prunePairMap, acceptRequest, declineRequest,
+    identityInfo: () => ({ deviceId: networkIdentity.deviceId, publicKey: networkIdentity.publicKey }),
+    signIdentity: (payload) => cryptoSign(null, Buffer.from(payload), networkIdentity.privateKey).toString('base64'),
+    createClientBuild: async (body) => ({ ok: true, role: body.role || 'operator' }),
+    getClientDownload: async (buildId, platform) => ({ filename: `fishnet-${buildId}.${platform}`, content: `# ${platform} bootstrap` }),
     now: () => clock.value,
   })
   const routes = {
@@ -91,7 +102,7 @@ async function startNode({ displayName }) {
   state.port = realPort
   state.transport = transport
   return {
-    id, name: displayName, port: realPort, trust, invites, pendingRequests,
+    id, name: displayName, port: realPort, trust, invites, pendingRequests, networkIdentity,
     clock, dir,
     close: () => transport.close(),
   }
@@ -107,6 +118,31 @@ const post = async (port, pathname, body) => {
   try { json = JSON.parse(text) } catch { /* 非 JSON 响应 */ }
   return { status: r.status, json, text }
 }
+
+test('邀请默认地址优先真实局域网网卡，不选 ZeroTier/Tailscale/Docker', () => {
+  const hosts = rankLanHosts({
+    'ZeroTier One [abc]': [{ family: 'IPv4', address: '26.101.128.7', internal: false }],
+    'vEthernet (WSL)': [{ family: 'IPv4', address: '172.20.0.1', internal: false }],
+    'WLAN': [{ family: 'IPv4', address: '192.168.1.18', internal: false }],
+    'Loopback Pseudo-Interface 1': [{ family: 'IPv4', address: '127.0.0.1', internal: true }],
+  })
+  assert.equal(hosts[0], '192.168.1.18')
+  assert.ok(hosts.includes('26.101.128.7'), '虚拟网卡地址应保留为候选')
+})
+
+test('只有半侧密钥的 trust 记录不算已配对', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fishnet-trust-half-'))
+  const file = path.join(dir, 'trust.json')
+  fs.writeFileSync(file, JSON.stringify({
+    peers: {
+      half: { name: 'half', myKey: 'only-my-key', pairedAt: 1 },
+      full: { name: 'full', peerKey: 'peer-key', myKey: 'my-key', pairedAt: 2 },
+    },
+  }))
+  const store = createTrustStore(file)
+  assert.equal(store.get('half'), null)
+  assert.deepEqual(store.list().map((p) => p.id), ['full'])
+})
 
 test('创建邀请 → 对端 join 成功 → 双方 trust 都有对方', async () => {
   const a = await startNode({ displayName: '发起方A' })
@@ -172,6 +208,21 @@ test('面板路由 /fishnet/api/pair-join：与 /ui/join 等价的扫码/粘贴�
     // token 单次有效
     const again = await post(b.port, '/fishnet/api/pair-join', { urlOrUri: cr.json.invite.uri })
     assert.equal(again.json.ok, false)
+  } finally {
+    a.close(); b.close()
+  }
+})
+
+test('面板粘贴带尾斜杠的邀请 URL 也能解析并加入', async () => {
+  const a = await startNode({ displayName: '尾斜杠A' })
+  const b = await startNode({ displayName: '尾斜杠B' })
+  try {
+    const cr = await post(a.port, '/fishnet/api/invite-create', { host: '127.0.0.1' })
+    assert.equal(cr.status, 200)
+    const jr = await post(b.port, '/fishnet/api/pair-join', { urlOrUri: `${cr.json.invite.url}/` })
+    assert.equal(jr.status, 200)
+    assert.equal(jr.json.ok, true)
+    assert.equal(jr.json.peerId, a.id)
   } finally {
     a.close(); b.close()
   }
@@ -281,5 +332,79 @@ test('/ui/pending 系列路由：申请、列出、接受', async () => {
     assert.equal((await after.json()).requests.length, 0)
   } finally {
     a.close(); b.close()
+  }
+})
+
+test('bootstrap join 校验预期服务端 ID，返回签名 proof 并记录 provenance', async () => {
+  const a = await startNode({ displayName: 'Bootstrap server' })
+  const b = await startNode({ displayName: 'Bootstrap client' })
+  try {
+    const inv = a.invites.create({
+      minutes: 5,
+      role: 'operator',
+      host: '127.0.0.1',
+      metadata: { source: 'client-build', bootstrapId: 'build-1', flavor: 'dsh', peerExpiresAt: Date.now() + 7 * 86400000 },
+    })
+    const key = makeKey()
+    const clientNonce = 'nonce-1'
+    const bad = await post(a.port, '/fishnet/pair/join', {
+      token: inv.token, id: b.id, name: b.name, key, clientNonce,
+      expectedServerId: 'wrong-server', expectedNetworkId: 'wrong-network',
+    })
+    assert.equal(bad.status, 403)
+    assert.equal(bad.json.error, 'server_id_mismatch')
+    assert.equal(a.trust.get(b.id), null, '身份不匹配时不得写 trust')
+
+    const joined = await post(a.port, '/fishnet/pair/join', {
+      token: inv.token, id: b.id, name: b.name, key, clientNonce,
+      expectedServerId: a.id, expectedNetworkId: a.networkIdentity.deviceId, bootstrapId: 'build-1',
+    })
+    assert.equal(joined.status, 200)
+    assert.equal(joined.json.ok, true)
+    assert.equal(a.trust.get(b.id).source, 'client-build')
+    assert.equal(a.trust.get(b.id).bootstrapId, 'build-1')
+    assert.ok(a.trust.get(b.id).expiresAt > Date.now(), '可选设备生命周期应持久化到信任条目')
+    const verified = verifyJoinResponse(joined.json, {
+      serverId: a.id,
+      serverNetworkId: a.networkIdentity.deviceId,
+      serverPublicKeyPem: a.networkIdentity.publicKey,
+      clientId: b.id,
+      clientNonce,
+      token: inv.token,
+      role: 'operator',
+    }, { now: joined.json.proof.issuedAt })
+    assert.equal(verified.ok, true)
+    const retry = await post(a.port, '/fishnet/pair/join', {
+      token: inv.token, id: b.id, name: b.name, key, clientNonce,
+      expectedServerId: a.id, expectedNetworkId: a.networkIdentity.deviceId, bootstrapId: 'build-1',
+    })
+    assert.equal(retry.status, 200, '同一 bootstrap 请求可在丢响应后精确重试')
+    assert.equal(retry.json.key, joined.json.key, '精确重试必须返回同一对端密钥')
+    const replay = await post(a.port, '/fishnet/pair/join', {
+      token: inv.token, id: b.id, name: b.name, key: makeKey(), clientNonce,
+      expectedServerId: a.id, expectedNetworkId: a.networkIdentity.deviceId, bootstrapId: 'build-1',
+    })
+    assert.equal(replay.status, 403)
+    assert.equal(replay.json.error, 'invite_not_found')
+  } finally {
+    a.close(); b.close()
+  }
+})
+
+test('client-build API is loopback-only and serves short-lived platform scripts', async () => {
+  const a = await startNode({ displayName: 'Build endpoint' })
+  try {
+    const made = await post(a.port, '/fishnet/api/client-build', { flavor: 'dsh', role: 'operator' })
+    assert.equal(made.status, 200)
+    assert.deepEqual(made.json, { ok: true, role: 'operator' })
+    const buildId = randomUUID()
+    const file = await fetch(`http://127.0.0.1:${a.port}/fishnet/bootstrap/download/${buildId}/linux`)
+    assert.equal(file.status, 200)
+    assert.match(file.headers.get('content-disposition'), /fishnet-/)
+    assert.equal(await file.text(), `# linux bootstrap`)
+    const invalid = await fetch(`http://127.0.0.1:${a.port}/fishnet/bootstrap/download/${buildId}/mac`)
+    assert.equal(invalid.status, 404)
+  } finally {
+    a.close()
   }
 })
